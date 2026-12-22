@@ -1,0 +1,361 @@
+import * as THREE from 'three';
+import { Sound } from './audio';
+import { RiderCamera } from './camera';
+import { Cockpit } from './cockpit';
+import { CFG } from './config';
+import { Fx } from './fx';
+import { Input } from './input';
+import { platform } from './platform';
+import { Progress, today } from './progress';
+import { Post } from './post';
+import { Player } from './player';
+import { U } from './shading';
+import { Sky } from './sky';
+import { Sunset } from './sunset';
+import { TUNNEL, Track, WATERFALL } from './track';
+import { BACK, FALLS, ROLL } from './tricks';
+import { Ui } from './ui';
+import { Weather } from './weather';
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.info.autoReset = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+const scene = new THREE.Scene();
+const sunLight = new THREE.DirectionalLight('#ffb987', 5.6);
+const hemi = new THREE.HemisphereLight('#b4b2c4', '#7a6250', 1.7);
+const R = CFG.render.shadowRange;
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(CFG.render.shadowMap, CFG.render.shadowMap);
+Object.assign(sunLight.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 260 });
+sunLight.shadow.bias = -0.0006;
+sunLight.shadow.normalBias = 0.06;
+const post = new Post(renderer);
+scene.add(sunLight, sunLight.target, hemi);
+
+const ui = new Ui(), sound = new Sound(), input = new Input(canvas);
+const sunset0 = new THREE.Vector3(Math.sin(0.3), 0, -Math.cos(0.3));
+const track = new Track(sunset0), sunset = new Sunset(track), sky = new Sky(), cockpit = new Cockpit();
+const rider = new RiderCamera(track, cockpit), fx = new Fx(track, rider.calm);
+scene.add(track.group, sky.group, rider.cam, fx.group);
+const weather = new Weather(), progress = new Progress();
+// The headlamp hangs on the bar and turns with the rider.
+const lamp = new THREE.SpotLight('#ffeccc', 0, 95, 0.5, 0.75, 1.15);
+lamp.position.set(0, -0.35, -0.95);
+lamp.target.position.set(0, -2.5, -20);
+rider.cam.add(lamp, lamp.target);
+const DAY = new THREE.Color('#ffb987'), MOON = new THREE.Color('#7f9cf0'), HEMI = new THREE.Color('#b4b2c4'), BOLT = new THREE.Color('#cfdcff');
+
+// Biome moods.
+const HORIZON = ['#f0b48c', '#f2a57e', '#f0bfae', '#f2bd8a', '#d9714c'].map((c) => new THREE.Color(c));
+const ZENITH = ['#3b4c8a', '#46498c', '#4a68ac', '#44549a', '#33284c'].map((c) => new THREE.Color(c));
+const HAZE = [400, 420, 300, 370, 290];
+const FWD = new THREE.Vector3(), AIM = new THREE.Vector3(), LX = new THREE.Vector3(), LY = new THREE.Vector3(), LD = new THREE.Vector3();
+
+let zone = -1;
+let daily = false, garage = false, crashedAt = 0, splash = 0;
+let lesson = 0, jumps = 0, overTime = 0, shown = false, paused = false, seed = 0;
+
+const player = new Player(track, input, {
+  jump(mega) { jumps++; if (mega) progress.add('mega'); sound.jump(); if (mega) ui.mega(); },
+  orb() { sunset.push(CFG.orb.push); sound.orb(); fx.spark(); progress.add('orbs'); },
+  trick(id) {
+    sound.trick(id);
+    // Hold, tap, swipe: each lesson ends once it has been tried.
+    if (lesson === (id > ROLL ? 1 : Math.abs(input.dir) ? 2 : 0)) lesson++;
+  },
+  land(clean, tricks, points) {
+    rider.kick(clean ? 2.6 : 3.6);
+    fx.burst(player, 22, 3.5);
+    sound.land(clean);
+    if (tricks.length) {
+      let n = 0;
+      for (const d of tricks) { n += d.n; if (d.id === BACK) progress.add('back', d.n); }
+      progress.add('tricks', n);
+      if (n > 1) progress.add('combo');
+      ui.tricks(tricks, points);
+    }
+    if (clean) { fx.flash(tricks.length ? 0.7 : 0.4); if (!tricks.length) ui.clean(); }
+  },
+  nearMiss(side, points) { sound.whoosh(side); ui.near(points); progress.add('near'); },
+  crash(fall) {
+    crashedAt = player.s;
+    rider.fall(fall);
+    fx.hurt();
+    fx.burst(player, 26, 4);
+    sound.crash(FALLS[rider.falling].scrape);
+    ui.crash();
+  },
+  flow(level) { progress.peak('flow', level); },
+});
+
+rider.onImpact = (power) => {
+  fx.burst(player, 14 + power * 22, 2.5 + power * 2.5);
+  if (power > 0.6 && track.weights[2] < 0.5) fx.dirt(power);
+  sound.thud(power);
+};
+
+track.onFall = (s, l) => {
+  const d = Math.max(0, s - player.s), near = 1 / (1 + d * 0.035);
+  fx.burst({ s: s - 1, lateral: l, speed: 0 }, 20, 3);
+  sound.boulder(near, Math.max(-0.7, Math.min(0.7, l * 0.2)));
+  rider.kick(1.3 * near);
+};
+weather.onBolt = (delay) => { if (!sunset.over) sound.thunder(delay); };
+progress.onDone = (_, reward) => { ui.questDone(progress, reward); sound.prize(); };
+
+function dress() { cockpit.dress(progress.use.bike, progress.use.bar, progress.use.glove); }
+
+function openGarage() {
+  restart();
+  garage = true;
+  cockpit.stand = true;
+  player.speed = 0;
+  sound.setOver(true);
+  ui.garage(progress, (slot, i) => {
+    const ok = progress.pick(slot, i);
+    if (ok) dress();
+    return ok;
+  });
+}
+function ride() { (document.activeElement as HTMLElement | null)?.blur(); restart(); }
+
+function restart() {
+  garage = cockpit.stand = false;
+  progress.renew();
+  crashedAt = splash = 0;
+  const fixed = new URLSearchParams(location.search).get('seed');
+  seed = fixed ? Number(fixed) >>> 0 : daily ? Math.imul(today(), 2654435761) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
+  track.reset(seed);
+  weather.reset(seed);
+  player.reset();
+  sunset.reset();
+  rider.reset();
+  fx.reset();
+  ui.hideResult();
+  sound.setOver(false);
+  overTime = jumps = 0;
+  shown = false;
+  // The first block announces itself only on a daily track.
+  zone = daily ? -1 : 0;
+  ui.quests(progress, 6);
+}
+
+function finish() {
+  player.frozen = true;
+  sound.setOver(true);
+  sound.end();
+}
+
+function showResult() {
+  shown = true;
+  const score = player.score, record = progress.finish(score, player.s, daily);
+  void platform.sendScore(score);
+  ui.showResult(score, progress, Math.floor(player.s), player.stunts, record, daily);
+}
+
+input.onGesture = () => sound.unlock();
+input.onMute = () => sound.toggleMute();
+input.onTap = () => { if (shown && !garage && overTime > 0.9) ride(); };
+document.getElementById('b-garage')!.onclick = openGarage;
+document.getElementById('b-daily')!.onclick = () => { daily = !daily; ride(); };
+document.getElementById('g-ride')!.onclick = ride;
+
+function step() {
+  const dt = CFG.step;
+  input.update(dt);
+  track.stepMovers(dt, player.s, player.speed);
+  player.update(dt);
+  if (!sunset.over) {
+    progress.peak('dist', player.s);
+    progress.peak('clean', player.s - crashedAt);
+    if (track.risked(player.prevS, player.s, player.lateral)) progress.add('risky');
+    const fall = track.waterAt(player.s) - 0.8;
+    if (player.prevS < fall && player.s >= fall) { splash = 1; sound.splash(); fx.flash(0.25); }
+  }
+  if (sunset.update(dt, player.s)) finish();
+  if (sunset.over) {
+    overTime += dt;
+    if (!shown && overTime > 0.5) showResult();
+  }
+}
+
+function present(alpha: number, dt: number) {
+  U.uTime.value += dt;
+  track.update(player.s);
+  sunset.apply(player.s);
+  const w = track.weights;
+  U.uHorizon.value.setRGB(0, 0, 0);
+  U.uZenith.value.setRGB(0, 0, 0);
+  U.uHaze.value = 0;
+  for (let i = 0; i < w.length; i++) {
+    U.uHaze.value += HAZE[i] * w[i];
+    const h = HORIZON[i], z = ZENITH[i], a = U.uHorizon.value, b = U.uZenith.value;
+    a.r += h.r * w[i]; a.g += h.g * w[i]; a.b += h.b * w[i];
+    b.r += z.r * w[i]; b.g += z.g * w[i]; b.b += z.b * w[i];
+  }
+  weather.update(player.s, dt, w[2], rider.calm);
+  climate(w[2]);
+  rider.update(player, alpha, dt, U.uTime.value);
+  const cam = rider.cam, lead = sunset.lead(player.s);
+  if (frame % 6 === 0) cockpit.display(player.speed, player.s);
+  sky.follow(cam.position);
+  aimShadow(cam);
+  track.animate(player.s, U.uTime.value);
+  const z = Math.floor(player.s / CFG.track.biomeLength);
+  if (z !== zone) {
+    zone = z;
+    if (!garage) ui.biome(track.biomeAt(player.s), weather.at(player.s), daily && z === 0);
+    if (z) sound.gate();
+  }
+  fx.update(player, dt, lead, sunset.over);
+  splash = Math.max(0, splash - dt * 0.4);
+  post.drops.value = garage ? 0 : Math.max(splash, weather.rain * (1 - w[2]) * (track.placeAt(player.s) === TUNNEL ? 0.25 : 0.7));
+  fx.rain(track.placeAt(player.s) === TUNNEL ? 0 : weather.rain, w[2], cam.position, dt);
+  ui.fork(sunset.over || garage ? 0 : track.choice(player.s));
+  const at = track.placeAt(player.s), place = at === WATERFALL ? TUNNEL : at <= TUNNEL ? at : 0;
+  sound.update({
+    speed: player.speed, airborne: player.airborne, flow: player.flow, lead, weights: w, place, rain: weather.rain * (1 - w[2]) * (garage ? 0 : 1),
+    fall: Math.max(0, 1 - Math.abs(track.waterAt(player.s) - player.s) / 45) ** 2,
+    ramp: !player.airborne && player.y > 0.02, skid: Math.abs(player.latV), down: player.crashTimer > 0.35,
+  });
+  ui.update(player.score, player.flow, player.combo, player.speed, lead);
+  ui.hints(!garage && !sunset.over && !player.airborne && player.time < 1.9, !sunset.over && player.airborne && lesson < 3 && jumps <= 9 && !input.flip && player.pose < 0 ? lesson : -1);
+  renderFrame();
+}
+
+/** Light, haze and grip for the current weather. */
+function climate(cold: number) {
+  const { rain, fog, storm, dark, cover } = weather, H = CFG.weather.haze, flash = U.uBolt.value;
+  U.uNight.value = Math.max(sunset.night, dark * 0.93);
+  U.uHaze.value *= 1 - Math.max(fog * (1 - H.fog), rain * (1 - (storm > 0.5 ? H.storm : H.rain)), (dark - storm * 0.42) * (1 - H.night));
+  sunLight.color.copy(DAY).lerp(MOON, dark);
+  sunLight.intensity = 5.6 * (1 - cover * 0.8) * (1 - dark * 0.86);
+  hemi.color.copy(HEMI).lerp(BOLT, flash);
+  hemi.intensity = 1.7 * (1 + cover * 0.35) * (1 - dark * 0.62) + flash * 4;
+  lamp.intensity = Math.max(dark, fog * 0.3) * 90;
+  cockpit.dim(1 - Math.max(dark * 0.8, cover * 0.4));
+  player.grip = 1 - rain * (1 - cold * 0.5) * (1 - CFG.weather.grip);
+}
+
+/** Fit the shadow box ahead of the rider and snap it to texels to stop shimmering. */
+function aimShadow(cam: THREE.PerspectiveCamera) {
+  const h = -cam.rotation.y;
+  FWD.set(Math.sin(h), -0.33, -Math.cos(h));
+  AIM.copy(cam.position).addScaledVector(FWD, R * 0.72);
+  // Light comes in a bit higher than the visible disc, so facets read better.
+  LD.copy(U.uSun.value);
+  LD.y += 0.27;
+  LD.normalize();
+  LX.set(0, 1, 0).cross(LD).normalize();
+  LY.crossVectors(LD, LX);
+  const texel = (2 * R) / sunLight.shadow.mapSize.x, x = AIM.dot(LX), y = AIM.dot(LY);
+  AIM.addScaledVector(LX, Math.round(x / texel) * texel - x).addScaledVector(LY, Math.round(y / texel) * texel - y);
+  sunLight.target.position.copy(AIM);
+  sunLight.position.copy(AIM).addScaledVector(LD, 130);
+}
+
+/** 3: everything, 2: no contact shadows, 1: smaller shadows and buffers, 0: no shadows, no glow. */
+let tier = matchMedia('(pointer: coarse)').matches ? 1 : 3;
+function applyTier() {
+  const real = tier > 0;
+  renderer.shadowMap.enabled = real;
+  sunLight.castShadow = real;
+  U.uRealShadows.value = real ? 1 : 0;
+  sunLight.shadow.mapSize.setScalar(tier >= 2 ? CFG.render.shadowMap : CFG.render.shadowMap / 2);
+  sunLight.shadow.map?.dispose();
+  sunLight.shadow.map = null;
+  track.setRealShadows(real);
+  post.effects = real;
+  post.corners = tier === 3;
+  mirrorEvery = tier >= 2 ? 2 : 4;
+  resize();
+}
+
+let frame = 0, scale = 1, slow = 0, fast = 0, mirrorEvery = 2;
+
+function renderFrame() {
+  renderer.info.reset();
+  if (frame++ % mirrorEvery === 0) {
+    renderer.setRenderTarget(cockpit.mirrorTarget);
+    renderer.render(scene, rider.rear);
+    renderer.setRenderTarget(null);
+  }
+  // Shadows and the mirror take turns, so no frame pays for both.
+  if (frame % 2 === 0 || paused) renderer.shadowMap.needsUpdate = true;
+  post.render(scene, rider.cam, fx.speed);
+}
+
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, CFG.render.maxDpr) * scale;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(innerWidth, innerHeight, false);
+  post.resize(innerWidth * dpr, innerHeight * dpr, tier >= 2 && dpr < 1.5 ? 4 : tier ? 2 : 0);
+  fx.resize(innerHeight * dpr, innerWidth / Math.max(1, innerHeight));
+}
+addEventListener('resize', () => { resize(); if (paused) present(1, 0); });
+
+/** Drop resolution on slow devices, give it back when there is headroom. */
+function adapt(dt: number) {
+  if (dt > CFG.render.slowFrame) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 0.25); }
+  if (slow > 40 && tier > 0) {
+    tier--;
+    slow = 0;
+    applyTier();
+  } else if (slow > 40 && scale > CFG.render.minScale) {
+    scale = Math.max(CFG.render.minScale, scale - 0.15);
+    mirrorEvery = 4;
+    slow = 0;
+    resize();
+  } else if (fast > 1500 && scale < 1) {
+    scale = Math.min(1, scale + 0.1);
+    fast = 0;
+    resize();
+  }
+}
+
+sound.load();
+
+let last = 0, acc = 0, first = true;
+
+function loop(now: number) {
+  requestAnimationFrame(loop);
+  if (paused) { last = now; return; }
+  const raw = Math.max(0, (now - last) / 1000), dt = Math.min(raw, 0.1);
+  last = now;
+  if (raw < 0.5) adapt(raw);
+  acc += dt;
+  while (acc >= CFG.step) { if (!garage) step(); acc -= CFG.step; }
+  present(acc / CFG.step, dt);
+  if (first) {
+    first = false;
+    platform.firstFrame();
+    platform.ready();
+    document.body.classList.add('ready');
+  }
+}
+
+function setPaused(v: boolean) {
+  paused = v;
+  input.release();
+  sound.pause(v);
+}
+
+platform.onPause(() => setPaused(true), () => setPaused(false));
+sound.setAllowed(platform.audioEnabled());
+platform.onAudio((v) => sound.setAllowed(v));
+void platform.language().then((l) => ui.language(l));
+void progress.load().then(() => { dress(); if (!garage && !shown) ui.quests(progress, 6); });
+
+ui.language('en');
+restart();
+applyTier();
+rider.snap();
+cockpit.light(renderer, sky.group);
+requestAnimationFrame((t) => { last = t; loop(t); });
+
+if (import.meta.env.DEV) {
+  Object.assign(window, { __game: { progress, weather, openGarage, ride, player, sound, Sound, cockpit, fx, ui, sunset, track, input, rider, renderer, scene, U, step, present, restart, setPaused, get seed() { return seed; }, get scale() { return scale; }, get tier() { return tier; }, setTier(t: number) { tier = t; applyTier(); }, post, sunLight, hemi } });
+}

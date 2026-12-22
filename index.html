@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Гонка с закатом</title>
+<link rel="icon" href="data:,">
+<script src="https://www.youtube.com/game_api/v1"></script>
+<style>
+:root{--sun:#ffb36b;--hot:#ff6a3d;--cream:#fff0d8;--night:#1b2347;--u:clamp(11px,min(2.6vmin,3.6vw),20px)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#d98a5a;overscroll-behavior:none}
+body{font:700 var(--u)/1.1 Bahnschrift,"DIN Alternate","Roboto Condensed","Arial Narrow",system-ui,sans-serif;color:var(--cream);user-select:none;-webkit-user-select:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+#hud,#result{position:fixed;inset:0;pointer-events:none;padding:max(1.2em,env(safe-area-inset-top)) max(1.4em,env(safe-area-inset-right)) max(1.2em,env(safe-area-inset-bottom)) max(1.4em,env(safe-area-inset-left))}
+#hud{display:grid;grid-template-columns:1fr auto;align-content:start;gap:.7em 1em;text-shadow:0 .08em .3em #1b234799;transition:opacity .3s}
+.over #hud{opacity:0}
+#score{font-size:3.6em;line-height:.85;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#side{text-align:right}
+#speed{font-size:2.3em;line-height:.9;font-variant-numeric:tabular-nums}
+#kmh{opacity:.8;margin-left:.2em}
+#flow{display:flex;align-items:center;gap:.6em;margin-top:.45em}
+#mult{font-size:1.9em;transform-origin:left center;opacity:.65}
+#mult[data-level="2"]{opacity:1;color:#ffe0a3}#mult[data-level="3"]{opacity:1;color:#ffc861}
+#mult[data-level="4"]{opacity:1;color:#ff9c4a}#mult[data-level="5"]{opacity:1;color:#ff7350}
+#mult.bump{animation:bump .4s}
+@keyframes bump{30%{transform:scale(1.7)}}
+#pips{display:flex;gap:.25em}
+#pips i{width:.55em;height:.55em;border-radius:50%;background:#fff0d840}
+#pips[data-n="1"] i:nth-child(-n+1),#pips[data-n="2"] i:nth-child(-n+2){background:var(--cream)}
+#lead{grid-column:1/-1;display:flex;align-items:center;gap:.8em;max-width:34em;width:100%;justify-self:center}
+#rail{position:relative;flex:1;height:.55em;border-radius:1em;background:linear-gradient(90deg,var(--night),#5a4a8c 28%,var(--hot) 62%,var(--sun));box-shadow:0 0 0 .12em #fff0d855}
+#dot{position:absolute;top:50%;width:1.25em;height:1.25em;margin:-.625em;border-radius:50%;background:var(--cream);box-shadow:0 .1em .5em #1b2347aa}
+#lead b{min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+#lead.danger b{color:#a9c1ff}#lead.danger #dot{background:#a9c1ff;animation:pulse .45s infinite alternate}
+@keyframes pulse{to{transform:scale(1.4)}}
+#pops{position:fixed;left:0;right:0;top:27%;text-align:center}
+.pop{position:absolute;left:0;right:0;opacity:0;font-size:1.8em;text-shadow:0 .06em .35em #1b2347cc}
+.pop:nth-child(2){top:1.25em}.pop:nth-child(3){top:2.5em}
+.pop.show{animation:pop 1s cubic-bezier(.2,.9,.3,1) forwards}
+.pop.biome{font-size:2.6em;top:2.9em;letter-spacing:.02em}.pop.biome.show{animation-duration:2s}.pop.near{color:#ffe0a3}.pop.flip{color:var(--sun);font-size:2.8em}.pop.combo{font-size:2.05em}.pop.clean{color:var(--cream)}.pop.crash{color:#ffb3a3}
+@keyframes pop{0%{opacity:0;transform:translateY(1em) scale(.7)}15%{opacity:1;transform:scale(1.08)}65%{opacity:1;transform:translateY(-.4em)}100%{opacity:0;transform:translateY(-1.4em)}}
+.hint{position:fixed;left:50%;top:56%;width:9em;height:7em;margin-left:-4.5em;opacity:0;transition:opacity .2s;filter:drop-shadow(0 .1em .4em #1b2347aa)}
+.hint.on{opacity:1}
+.hint svg{width:100%;height:100%;overflow:visible;fill:none;stroke:var(--cream);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.hint .hand{fill:var(--cream);stroke:none}
+#hint-drag .hand{animation:drag 1s ease-in-out infinite alternate}
+@keyframes drag{from{transform:translateX(-24px)}to{transform:translateX(24px)}}
+#hint-hold .hand{animation:press .35s ease-out both}
+@keyframes press{from{transform:translateY(12px)}}
+#hint-text{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:1.35em;text-shadow:0 .06em .35em #1b2347cc}
+[data-lesson="1"] .spin,[data-lesson="2"] .spin{display:none}
+[data-lesson="2"] .hand{animation:drag .5s ease-in-out infinite alternate!important}
+#hint-hold .spin{transform-origin:60px 34px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(-360deg)}}
+#result{display:grid;place-content:center;justify-items:center;text-align:center;gap:.7em;opacity:0;visibility:hidden}
+#result.on{opacity:1;visibility:visible;transition:opacity .25s}
+#r-title{font-size:1.5em;color:#a9c1ff}
+#r-score{font-size:min(7em,30vw);line-height:.85;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#r-best{font-size:1.5em}
+#r-best.record{color:var(--night);background:var(--sun);padding:.25em .7em;border-radius:2em}
+#stats{display:flex;gap:2.4em;margin:.8em 0}
+#stats b{display:block;font-size:2.2em;font-variant-numeric:tabular-nums}
+#stats span{color:#a9c1ff}
+#r-again{font-size:1.5em;animation:breathe 1s infinite alternate}
+@keyframes breathe{to{opacity:.55}}
+#quests,#r-quests{list-style:none;padding:0}
+#quests{grid-column:1/-1;justify-self:start;opacity:0;transform:translateX(-1em);transition:.35s}
+#quests.on{opacity:1;transform:none}
+#quests li,#r-quests li{display:flex;justify-content:space-between;gap:1.2em;padding:.18em 0;font-size:1.25em}
+#quests li b,#r-quests li b{font-variant-numeric:tabular-nums}
+li.done{color:var(--sun)}li.done b::after{content:" ✓"}
+#r-quests{min-width:17em}
+.pop.quest{color:#ffe0a3;font-size:1.9em}
+.way{position:fixed;top:44%;max-width:36vw;padding:.45em .8em;border-radius:.5em;font-size:1.5em;background:#1b2347b8;opacity:0;transition:opacity .2s;pointer-events:none}
+.fork .way{opacity:1}.over .way{opacity:0}
+#f-left{left:5vw}#f-left::before{content:"← "}#f-right{right:5vw;text-align:right}#f-right::after{content:" →"}
+.way.risky{background:#a5281ad0}
+button{font:inherit;color:inherit;border:0;background:#1b2347c4;padding:.6em 1.1em;border-radius:.6em;min-height:44px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#2b3570}button:focus-visible{outline:.18em solid var(--sun);outline-offset:.15em}
+#buttons{display:flex;gap:.8em;font-size:1.25em}
+#result.on button{pointer-events:auto}
+#garage{position:fixed;inset:auto 0 0;display:none;justify-items:center;gap:.7em;padding:1em max(1em,env(safe-area-inset-right)) max(1em,env(safe-area-inset-bottom)) max(1em,env(safe-area-inset-left));background:linear-gradient(#1b234700,#1b2347d9 22%)}
+.garage #garage{display:grid}
+#g-head{display:flex;gap:1.6em;font-size:1.5em;align-items:baseline}#g-coins{color:var(--sun)}
+#g-rows{display:flex;flex-wrap:wrap;justify-content:center;gap:.6em 2.2em}
+#g-rows p{margin:0 0 .3em;font-size:1.1em}
+.items{display:flex;gap:.35em}
+.item{position:relative;width:48px;height:52px;min-height:0;padding:4px;border-radius:.5em;background:#fff0d81f;display:grid;justify-items:center;align-content:space-between}
+.item i{width:24px;height:24px;border-radius:50%;background:var(--c);box-shadow:inset 0 -.25em .4em #0005,0 0 0 1px #fff5}
+.item span{font-size:13px;line-height:1;min-height:13px}.item.used{box-shadow:0 0 0 2px var(--sun)}.item.poor{opacity:.55}.item.shop span{color:var(--sun)}
+#g-ride{background:var(--sun);color:var(--night);font-size:1.4em}#g-ride:hover{background:#ffc88f}
+@media (max-height:480px){#result{gap:.35em}#r-score{font-size:4.4em}#stats{margin:.2em 0}#stats b{font-size:1.7em}}
+@media (prefers-reduced-motion:reduce){#hud *,#result *{animation-duration:.01s!important;animation-iteration-count:1!important}.pop.show{animation-duration:1s!important}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div><div id="score">0</div><div id="flow"><span id="mult">×1</span><span id="pips"><i></i><i></i></span></div></div>
+  <div id="side"><span id="speed">0</span><span id="kmh"></span></div>
+  <div id="lead"><div id="rail"><div id="dot"></div></div><b><span id="leadm">0</span> <span id="lm">m</span></b></div>
+  <ul id="quests"></ul>
+</div>
+<div class="way" id="f-left"></div><div class="way" id="f-right"></div>
+<div id="hud-pops" aria-live="off"><div id="pops" style="pointer-events:none"><div class="pop"></div><div class="pop"></div><div class="pop"></div><div class="pop"></div></div></div>
+<div class="hint" id="hint-drag" style="pointer-events:none"><svg viewBox="0 0 120 94"><path d="M22 18H6m0 0 8-8M6 18l8 8M98 18h16m0 0-8-8m8 8-8 8"/><path class="hand" d="M54 20a7 7 0 0 1 14 0v24l16 4q8 2 7 11l-3 17q-2 12-14 12H60q-8 0-12-7L34 60q-3-6 3-8 5-2 9 3l8 8z"/></svg></div>
+<div class="hint" id="hint-hold" style="pointer-events:none"><svg viewBox="0 0 120 94"><path class="spin" d="M88 34a28 28 0 1 0-9 20m9-20 7-9m-7 9-10-5"/><path class="hand" d="M54 30a7 7 0 0 1 14 0v20l16 4q8 2 7 11l-3 14q-2 11-14 11H60q-8 0-12-7L34 66q-3-6 3-8 5-2 9 3l8 7z"/></svg><b id="hint-text"></b></div>
+<div id="result"><div id="r-title"></div><div id="r-score"></div><div id="r-best"></div>
+  <div id="stats"><div><b id="r-m"></b><span id="r-ml"></span></div><div><b id="r-f"></b><span id="r-fl"></span></div><div><b id="r-c"></b><span id="r-cl"></span></div></div>
+  <ul id="r-quests"></ul>
+  <div id="buttons"><button id="b-garage"></button><button id="b-daily"></button></div>
+  <div id="r-again"></div></div>
+<div id="garage"><div id="g-head"><span id="g-title"></span><span id="g-coins"></span></div><div id="g-rows"></div><button id="g-ride"></button></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

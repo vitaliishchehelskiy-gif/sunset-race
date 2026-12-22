@@ -1,0 +1,115 @@
+import { CFG } from './config';
+import { platform } from './platform';
+
+/** `sum` quests add up during a run, `peak` quests remember the best value reached. */
+export const QUESTS = {
+  back: [1, 3, 5], tricks: [4, 8, 14], clean: [300, 600, 1000], near: [3, 6, 10], orbs: [20, 45, 80],
+  mega: [1, 2, 3], combo: [1, 3, 5], flow: [3, 4, 5], dist: [600, 1000, 1500], risky: [1, 2, 3],
+} as const;
+export type QuestId = keyof typeof QUESTS;
+export interface Quest { id: QuestId; level: number; have: number; done: boolean }
+
+export type Slot = 'bike' | 'bar' | 'glove';
+export const SLOTS: Slot[] = ['bike', 'bar', 'glove'];
+/** Prices by position; the first item of every slot is free. */
+export const PRICES = [0, 150, 250, 400, 700];
+
+const IDS = Object.keys(QUESTS) as QuestId[];
+const whole = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+export const today = () => { const d = new Date(); return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(); };
+
+/** Everything that outlives a run: record, coins, quests, garage. */
+export class Progress {
+  best = 0; coins = 0; finished = 0;
+  owned = new Set<string>(['bike0', 'bar0', 'glove0']);
+  use: Record<Slot, number> = { bike: 0, bar: 0, glove: 0 };
+  day = 0; dayBest = 0;
+  quests: Quest[] = [];
+  /** Coins earned in the current run. */
+  earned = 0;
+  onDone: (q: Quest, reward: number) => void = () => {};
+  private loaded = false;
+
+  constructor() { this.renew(); }
+
+  /** Start of a run: finished quests give way to new ones, the rest start over. */
+  renew() {
+    this.earned = 0;
+    this.quests = this.quests.filter((q) => !q.done);
+    for (const q of this.quests) q.have = 0;
+    while (this.quests.length < 3) {
+      const free = IDS.filter((id) => !this.quests.some((q) => q.id === id)), top = Math.min(2, Math.floor(this.finished / 4));
+      this.quests.push({ id: free[Math.floor(Math.random() * free.length)], level: Math.floor(Math.random() * (top + 1)), have: 0, done: false });
+    }
+  }
+
+  goal(q: Quest) { return QUESTS[q.id][q.level]; }
+  add(id: QuestId, n = 1) { const q = this.find(id); if (q) this.set(q, q.have + n); }
+  peak(id: QuestId, v: number) { const q = this.find(id); if (q && v > q.have) this.set(q, Math.floor(v)); }
+  private find(id: QuestId) { return this.quests.find((q) => q.id === id && !q.done); }
+  private set(q: Quest, v: number) {
+    q.have = Math.min(v, this.goal(q));
+    if (q.have < this.goal(q)) return;
+    q.done = true;
+    this.finished++;
+    const reward = CFG.coins.quest[q.level];
+    this.pay(reward);
+    this.onDone(q, reward);
+  }
+  private pay(n: number) { this.coins += n; this.earned += n; }
+
+  /** End of a run; returns true for a new record. */
+  finish(score: number, meters: number, daily: boolean) {
+    this.pay(Math.floor(meters / CFG.coins.metres));
+    if (daily) {
+      if (this.day !== today()) { this.day = today(); this.dayBest = 0; }
+      this.dayBest = Math.max(this.dayBest, score);
+    }
+    const record = score > this.best;
+    if (record) this.best = score;
+    void this.save();
+    return record;
+  }
+
+  /** Put an item on, buying it first when needed; false when there are not enough coins. */
+  pick(slot: Slot, i: number) {
+    const id = slot + i;
+    if (!this.owned.has(id)) {
+      if (this.coins < PRICES[i]) return false;
+      this.coins -= PRICES[i];
+      this.owned.add(id);
+    }
+    this.use[slot] = i;
+    void this.save();
+    return true;
+  }
+
+  /** Read the stored state and join it with whatever happened before it arrived. */
+  async load() {
+    let raw: string | null | undefined;
+    try { raw = await platform.load(); } catch { return; }
+    if (this.loaded) return;
+    this.loaded = true;
+    let d: Record<string, unknown> = {};
+    try { const v: unknown = JSON.parse(raw || '{}'); if (v && typeof v === 'object') d = v as Record<string, unknown>; } catch { /* damaged: start clean */ }
+    this.best = Math.max(this.best, whole(d.best));
+    this.coins += whole(d.coins);
+    this.finished += whole(d.finished);
+    if (Array.isArray(d.owned)) for (const slot of SLOTS) PRICES.forEach((_, i) => { if ((d.owned as unknown[]).includes(slot + i)) this.owned.add(slot + i); });
+    const use = (d.use ?? {}) as Record<string, unknown>;
+    for (const slot of SLOTS) { const i = whole(use[slot]); if (this.owned.has(slot + i)) this.use[slot] = i; }
+    if (whole(d.day) === today()) { this.day = today(); this.dayBest = Math.max(this.dayBest, whole(d.dayBest)); }
+    const list = (Array.isArray(d.quests) ? d.quests : []) as { id: QuestId; level: number }[];
+    const good = list.filter((q, i) => q && IDS.includes(q.id) && [0, 1, 2].includes(q.level) && list.findIndex((o) => o?.id === q.id) === i);
+    // A quest already moving in this run is not swapped under the rider's wheels.
+    if (good.length === 3 && this.quests.every((q) => !q.have && !q.done)) this.quests = good.map((q) => ({ id: q.id, level: q.level, have: 0, done: false }));
+  }
+
+  async save() {
+    // Never overwrite a cloud save that could not be read.
+    if (!this.loaded) await this.load();
+    if (!this.loaded) return;
+    const { best, coins, finished, use, day, dayBest } = this;
+    await platform.save(JSON.stringify({ best, coins, finished, use, day, dayBest, owned: [...this.owned], quests: this.quests.filter((q) => !q.done).map(({ id, level }) => ({ id, level })) }));
+  }
+}
