@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { hash2, noise2 } from './rng';
+import { hash2, lerp, noise2, smooth } from './rng';
 import { ATLAS, CELLS, type Cell } from './textures';
 
 const tmp = new THREE.Color();
@@ -106,6 +106,25 @@ function birch() {
   const limbs = [0.5, 2.6, 4.4].map((a, i) =>
     paint(new THREE.CylinderGeometry(0.02, 0.05, 1.7, 5, 1, true).translate(0, 0.85, 0).rotateZ(-0.7).rotateY(a).translate(0, 2 + i * 0.7, 0), '#cfc8bc', 0.05, true, 'birch'));
   return merge([trunk(0.16, 0.04, 5.2, 'birch'), ...limbs, g]);
+}
+
+/** Turn green foliage of a painted part into blossom. */
+function bloom(g: Geo, r: number, gr: number, b: number) {
+  const c = g.attributes.color.array as Float32Array;
+  for (let i = 0; i < c.length; i += 3) { c[i] *= r; c[i + 1] *= gr; c[i + 2] *= b; }
+  return g;
+}
+/** Cherry tree: a dark crooked trunk under a wide pink crown. */
+function sakura() {
+  const parts: Geo[] = [];
+  for (let i = 0; i < 44; i++) {
+    const a = i * 2.4, k = i / 43, r = (0.5 + Math.sqrt(hash2(i, 3)) * 2) * Math.sin(0.5 + k * 2.2), s = 1.55 - k * 0.4;
+    const c = new THREE.PlaneGeometry(s, s).rotateX((hash2(i, 5) - 0.5) * 1.8).rotateY(hash2(i, 6) * 6.3).translate(Math.cos(a) * r, 2.5 + k * 2.1 + hash2(i, 9) * 0.4, Math.sin(a) * r);
+    parts.push(paint(c, i % 3 ? '#ffffff' : '#d9c6cc', 0.12, true, 'leaves'));
+  }
+  const limb = (r: number, h: number, rz: number, ry: number, y: number) =>
+    paint(sculpt(new THREE.CylinderGeometry(r * 0.4, r, h, 7, 4).translate(0, h / 2, 0), r * 0.4, 1.5, h).rotateZ(rz).rotateY(ry).translate(0, y, 0), '#5a4038', 0.05, true);
+  return merge([limb(0.26, 2.4, 0.12, 0, -0.2), limb(0.15, 2.2, -0.75, 0.4, 1.6), limb(0.14, 2.1, 0.7, 1.3, 1.7), limb(0.12, 1.9, -0.6, 3.1, 1.9), bloom(roundNormals(merge(parts), 3.4), 1.75, 0.86, 2.5)].map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
 const cards = (cell: Cell, w: number, h: number, n: number) => roundNormals(merge(crossed(cell, w, h, n)), 0, 1.4);
@@ -281,13 +300,185 @@ function sign() {
   return merge(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
-/** Falling sheet across the arch and the foam it makes on the road; uv.y < 0 marks the foam. */
+// ---- waterfall ------------------------------------------------------------
+// Local space: the curtain falls at z = 0, the rider comes from +Z, the cave runs to -Z.
+
+const HALF = 36, DEEP = -32;
+/** Skyline of the massif: a river notch between two shoulders, lower towards the hills. */
+const crest = (x: number) => {
+  const a = Math.abs(x);
+  return 16.4 + smooth(4.6, 10.5, a) * 3.6 - smooth(15, HALF, a) * 9 + (noise2(x * 0.21, 7) * 1.2 + noise2(x * 0.6, 3) * 0.45) * smooth(4, 10, a);
+};
+/** Front face: ledges on the flanks, an overhanging brow above the cave. */
+const face = (x: number, y: number) => {
+  const a = Math.abs(x), n = noise2(x * 0.16 + 5, y * 0.13), k = y / 4.6 + n * 0.55 + (x > 0 ? 0.35 : 0), step = Math.floor(k) + smooth(0.62, 1, k - Math.floor(k));
+  const flank = -0.6 - step * 1.25 - Math.max(0, a - 15) ** 2 * 0.022, brow = -1.9 + smooth(7, 15.5, y) * 1.3;
+  return lerp(brow, flank, smooth(6.2, 10, a)) + n * 0.7 + noise2(x * 0.7, y * 0.5 + 9) * 0.35;
+};
+
+/** Rock massif around the cave mouth. */
+export function massif() {
+  const rim: [number, number][] = [], U = 104, J = 17, pos: number[] = [], index: number[] = [];
+  for (let i = 0; i <= U; i++) {
+    const d = (i / U) * (2 * HALF + 32) - 16, x = Math.max(-HALF, Math.min(HALF, HALF - d)), side = d < 0 ? d + 16 : d > 2 * HALF ? 2 * HALF + 16 - d : 16;
+    rim.push([x, lerp(-5, crest(x), side / 16)]);
+  }
+  const row = (at: (x: number, y: number, i: number) => [number, number, number]) => { rim.forEach(([x, y], i) => pos.push(...at(x, y, i))); };
+  const arch = (x: number, y: number, i: number, t: number): [number, number] => {
+    const a = Math.atan2(y - 1, x), r = 6.15 * (1 + noise2(i * 0.35, 11) * 0.06);
+    return [lerp(Math.cos(a) * r, x, t), lerp(Math.sin(a) * r, y, t)];
+  };
+  // Sleeve of the cave mouth, front face, top with the river bed, back face.
+  row((x, y, i) => [...arch(x, y, i, 0), -4.2]);
+  for (let j = 0; j <= J; j++) row((x, y, i) => { const [u, v] = arch(x, y, i, (j / J) ** 1.25); return [u, v, face(u, v)]; });
+  for (let j = 1; j <= 7; j++) row((x, y) => { const z = lerp(face(x, y), DEEP, j / 7); return [x, y + (y > 0 ? noise2(x * 0.18, z * 0.2) * 1.3 * smooth(4.5, 8, Math.abs(x)) : 0), z]; });
+  for (let j = 7; j >= 0; j--) row((x, y, i) => { const [u, v] = arch(x, y, i, j / 8); return [u * (j ? 1 : 1.02), v, DEEP + noise2(u * 0.3, v * 0.3) * 0.8]; });
+  const W = U + 1, rows = pos.length / 3 / W;
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < U; i++) { const a = j * W + i, b = a + W; index.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  // Wet dark stone by the water, moss on the ledges and the top.
+  const n = g.attributes.normal, c = new Float32Array(pos.length), stone = new THREE.Color('#d2bda6'), soak = new THREE.Color('#74706f'), moss = new THREE.Color('#7f9c45');
+  for (let i = 0; i < n.count; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], a = Math.abs(x), k = noise2(x * 0.3, y * 0.4);
+    tmp.copy(stone).multiplyScalar(0.95 + k * 0.25).lerp(soak, Math.max(1 - smooth(5, 9, a), (1 - smooth(1.5, 4, Math.abs(a - 13))) * 0.8, 1 - smooth(0, 3, y)) * 0.8);
+    tmp.lerp(moss, smooth(0.35, 0.7, n.getY(i) + k * 0.25) * smooth(1, 3, y) * 0.9).toArray(c, i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+/** All water of the fall in one mesh. aW: kind (0 fall, 1 pool, 2 spray, 3 rainbow) and three numbers for the shader. */
 export function waterfall() {
-  const sheet = new THREE.PlaneGeometry(13.4, 11, 24, 10).translate(0, 5.3, 0), p = sheet.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setZ(i, Math.cos(p.getX(i) * 0.9) * 0.22 + p.getY(i) * -0.05);
-  const foam = new THREE.PlaneGeometry(15, 7, 8, 4).rotateX(-Math.PI / 2).translate(0, 0.07, 0), u = foam.attributes.uv;
-  for (let i = 0; i < u.count; i++) u.setY(i, -1 - u.getY(i));
-  return mergeGeometries([sheet, foam], false)!;
+  const pos: number[] = [], uv: number[] = [], kind: number[] = [], index: number[] = [];
+  const grid = (nu: number, nv: number, at: (u: number, v: number) => { p: number[]; t: number[]; k: number[] }) => {
+    const o = pos.length / 3;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const q = at(i / nu, j / nv); pos.push(...q.p); uv.push(...q.t); kind.push(...q.k); }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = o + j * (nu + 1) + i, b = a + nu + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
+  };
+  // Pools beside the road and the wash across it.
+  for (const s of [-1, 1]) grid(2, 2, (u, v) => { const x = s * (4.7 + u * 17), z = -4 + v * 18; return { p: [x, -0.42, z], t: [x, z], k: [1, 0, 0, 0] }; });
+  grid(10, 6, (u, v) => { const x = -6.5 + u * 13, z = -2.5 + v * 6; return { p: [x, 0.06, z], t: [x, z], k: [1, 1, 0, 0] }; });
+  /** A stream along a path of [y, z, metres fallen]; it widens on the way down. */
+  const stream = (x0: number, w0: number, w1: number, path: [number, number, number][], layer: number) => grid(Math.ceil(w1 * 1.5), path.length - 1, (u, v) => {
+    const [y, z, d] = path[Math.round(v * (path.length - 1))], w = lerp(w0, w1, smooth(0, 14, d));
+    return { p: [x0 + (u - 0.5) * w, y + noise2(u * 5 + x0, layer * 3) * 0.32 * (1 - smooth(0, 5, d)), z + Math.sin(u * 9 + layer * 2) * 0.16 * Math.min(1, Math.max(0, d) / 4)], t: [u * w1, d], k: [0, u, w1, layer] };
+  });
+  // Two layers of the main curtain: over the brow in a smooth bend, then straight down.
+  for (const layer of [0, 1]) {
+    const path: [number, number, number][] = [[16.9, -13, -9], [16.75, -6, -4], [16.6, -2, -1.2]];
+    for (let i = 0; i <= 26; i++) { const d = (i / 26) ** 1.5 * 16.6; path.push([16.6 - d, -0.9 + Math.min(1, Math.sqrt(d / 5)) * (0.75 + layer * 0.55), d]); }
+    stream(0, 9.6 - layer * 1.6, 11.8 - layer * 1.4, path, layer);
+  }
+  // Cascades hop down the ledges into the pools.
+  for (const [x, w] of [[-12.6, 3.6], [13.2, 2.7], [-18.2, 1.5], [18.6, 1.1]]) {
+    const top = crest(x) + 0.12, path: [number, number, number][] = [[top + 0.1, face(x, top) - 3, -3]];
+    let z = -1e3;
+    for (let i = 0; i <= 44; i++) { const y = lerp(top, -0.45, i / 44); z = Math.max(z, face(x, y) + 0.4, face(x - w * 0.4, y) + 0.15, face(x + w * 0.4, y) + 0.15); path.push([y, z, top - y]); }
+    // Round the hops, but never cut into the rock.
+    const zs = path.map((p) => p[1]);
+    path.forEach((p, i) => { if (i > 1) p[1] = Math.max(p[1], (zs[Math.min(i + 1, 45)] + zs[Math.min(i + 2, 45)] + zs[Math.min(i + 3, 45)]) / 3); });
+    stream(x, w * 0.8, w * 1.15, path, 2);
+  }
+  // Spray: billboards opened up in the shader.
+  for (let i = 0; i < 40; i++) {
+    const cascade = i % 4 === 3, x = cascade ? (i % 8 === 3 ? -12.6 : 13.2) + (hash2(i, 2) - 0.5) * 4 : (hash2(i, 5) - 0.5) * 15, z = (cascade ? 1 : 0.4) + hash2(i, 9) * 3;
+    grid(1, 1, (u, v) => ({ p: [x, 0.3, z], t: [u * 2 - 1, v * 2 - 1], k: [2, hash2(i, 13), 1.5 + hash2(i, 17) * 1.8, 0] }));
+  }
+  grid(48, 1, (u, v) => { const a = 0.12 + u * (Math.PI - 0.24), r = 9.2 + v * 1.5; return { p: [Math.cos(a) * r, Math.sin(a) * r - 1.2, 5], t: [u, v], k: [3, 0, 0, 0] }; });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aW', new THREE.Float32BufferAttribute(kind, 4));
+  g.setIndex(index);
+  return g;
+}
+
+/** A leaning palm with drooping leaves. */
+function palm(seg = 6, cut = 3, rows = 4) {
+  const parts: Geo[] = [], top = new THREE.Vector3(), curve = new THREE.CatmullRomCurve3([[0, -0.3, 0], [0.2, 1.8, 0], [0.75, 3.8, 0], [1.6, 5.7, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const stem = new THREE.TubeGeometry(curve, seg * 2, 1, seg), p = stem.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.floor(i / (seg + 1)) / (seg * 2), r = lerp(0.2, 0.11, t) * (1 + (Math.floor(i / (seg + 1)) % 2) * 0.16);
+    curve.getPointAt(t, top);
+    p.setXYZ(i, top.x + (p.getX(i) - top.x) * r, top.y + (p.getY(i) - top.y) * r, top.z + (p.getZ(i) - top.z) * r);
+  }
+  stem.computeVertexNormals();
+  parts.push(paint(stem, '#9a7a58', 0.05, true));
+  curve.getPointAt(1, top);
+  for (let i = 0; i < 11; i++) {
+    // A folded leaf: high along the middle, pointed at both ends, torn at the rim.
+    const L = 2.5 + hash2(i, 4) * 0.7, leaf = new THREE.PlaneGeometry(1, 1, cut * 2, rows), q = leaf.attributes.position, up = 0.75 - (i % 3) * 0.42;
+    for (let k = 0; k < q.count; k++) {
+      const t = q.getX(k) + 0.5, u = q.getY(k) * 2, w = Math.sin(Math.PI * Math.min(1, 0.08 + t * 0.92)) ** 0.7 * 0.42 * (Math.abs(u) > 0.9 ? 0.72 + 0.28 * Math.cos(k * 2.1) : 1);
+      q.setXYZ(k, t * L * (1 - t * 0.16), up * t * 1.6 - t * t * (1.9 + up * 0.6) - Math.abs(u) * w * 0.55, u * w);
+    }
+    leaf.computeVertexNormals();
+    parts.push(paint(leaf.rotateY(i * 2.4).translate(top.x, top.y, 0), i % 3 ? '#5f9440' : '#7cab4a', 0.12, true));
+  }
+  if (rows > 2) for (let i = 0; i < 4; i++) parts.push(paint(new THREE.SphereGeometry(0.14, 7, 5).translate(top.x + Math.cos(i * 1.7) * 0.18, top.y - 0.16, Math.sin(i * 1.7) * 0.18), '#6b4a2c', 0.05, true));
+  return merge(parts);
+}
+
+/** Cottage 5 by 4.4 m, its door towards +Z; the walls take the instance tint. */
+function hut() {
+  const parts: Geo[] = [block(5, 3, 4.4, 0, 1.1, 0, '#efe2cc', 0.03), block(5.2, 0.5, 4.6, 0, -0.1, 0, '#8d8174')];
+  const gable = new THREE.Shape();
+  gable.moveTo(-2.2, 0).lineTo(2.2, 0).lineTo(0, 1.9).closePath();
+  parts.push(paint(new THREE.ExtrudeGeometry(gable, { depth: 4.9, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-2.45, 2.6, 0), '#e2d2b8', 0.03));
+  for (const s of [-1, 1]) for (let i = 0; i < 6; i++) parts.push(paint(new THREE.BoxGeometry(5.9, 0.12, 0.6).rotateX(s * 0.72).translate(0, 4.62 - i * 0.375, s * (0.2 + i * 0.43)), i % 2 ? '#a5432e' : '#b8523a', 0.1));
+  for (const x of [-2.5, -0.85, 0.85, 2.5]) parts.push(block(0.16, 3, 0.08, x, 1.1, 2.22, '#6b452c'));
+  parts.push(block(5, 0.16, 0.08, 0, 2.5, 2.23, '#6b452c'), block(1.1, 2, 0.1, 0, 0.85, 2.24, '#4f7f86'), block(0.09, 0.09, 0.1, 0.38, 0.9, 2.31, '#e8c060'));
+  for (const x of [-1.68, 1.68]) {
+    parts.push(block(0.96, 0.96, 0.07, x, 1.45, 2.23, '#6b452c'), block(0.8, 0.8, 0.08, x, 1.45, 2.25, 'rgb(255,214,130)', 0), block(0.06, 0.8, 0.1, x, 1.45, 2.26, '#6b452c'), block(0.8, 0.06, 0.1, x, 1.45, 2.26, '#6b452c'), block(1.1, 0.22, 0.3, x, 0.85, 2.38, '#7b563b'));
+    (parts[parts.length - 4].attributes.color.array as Float32Array).forEach((_, i, a) => { a[i] *= 2; });
+    for (let i = 0; i < 6; i++) parts.push(paint(new THREE.SphereGeometry(0.1, 6, 5).translate(x - 0.42 + i * 0.17, 1.02 + (i % 2) * 0.05, 2.42), ['#e8556a', '#ffd04a', '#f4f0e6'][i % 3], 0.05, true));
+  }
+  parts.push(block(0.6, 1.5, 0.6, 1.5, 4.5, -0.9, '#9a8878'), block(1.6, 0.16, 0.7, 0, -0.02, 2.6, '#8d8174'));
+  return merge(parts);
+}
+
+/** Red arch over the road with a string of glowing lanterns. */
+function lantern() {
+  const parts: Geo[] = [], red = '#b8361f';
+  for (const s of [-1, 1]) parts.push(paint(new THREE.CylinderGeometry(0.13, 0.17, 5.4, 12).rotateZ(s * 0.035).translate(s * 5.15, 2.3, 0), red, 0.03, true), block(0.5, 0.45, 0.5, s * 5.2, 0, 0, '#4a4348'), block(0.5, 0.16, 0.34, s * 5.06, 4.05, 0, '#3a2a2c'));
+  const beam = new THREE.BoxGeometry(12.6, 0.3, 0.42, 16, 1, 1), p = beam.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (p.getX(i) / 6.3) ** 4 * 0.55);
+  parts.push(paint(beam.translate(0, 5.05, 0), '#3a2a2c', 0.03), block(10.4, 0.22, 0.24, 0, 4.35, 0, red, 0.03));
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 1.35, y = 3.72 - (i % 2 ? 0.28 : 0), lamp = paint(new THREE.SphereGeometry(0.24, 14, 10).scale(1, 1.15, 1).translate(x, y, 0), i % 2 ? '#ff7a34' : '#ffb84a', 0, true);
+    (lamp.attributes.color.array as Float32Array).forEach((_, k, a) => { a[k] *= 2.6; });
+    parts.push(lamp, block(0.02, 4.25 - y, 0.02, x, (4.25 + y) / 2, 0, '#3a2a2c'), block(0.2, 0.07, 0.2, x, y + 0.28, 0, '#3a2a2c'), block(0.2, 0.07, 0.2, x, y - 0.28, 0, '#3a2a2c'), block(0.05, 0.26, 0.05, x, y - 0.44, 0, '#d8a03a'));
+  }
+  return merge(parts);
+}
+
+/** Round bale lying across the road, 1 m in radius, takes the instance tint. */
+function bale() {
+  const parts: Geo[] = [paint(sculpt(new THREE.CylinderGeometry(1, 1, 1.5, 26, 5).rotateZ(Math.PI / 2), 0.05, 3).translate(0, 0.92, 0), '#ffffff', 0, true)];
+  for (const x of [-0.42, 0, 0.42]) parts.push(paint(new THREE.TorusGeometry(1.03, 0.022, 4, 22).rotateY(Math.PI / 2).translate(x, 0.92, 0), '#b8a888', 0, true));
+  for (const s of [-1, 1]) for (let i = 1; i < 4; i++) parts.push(paint(new THREE.TorusGeometry(i * 0.25, 0.03, 3, 14).rotateY(Math.PI / 2).translate(s * 0.77, 0.92, 0), '#c9b48c', 0.1, true));
+  return merge(parts);
+}
+
+/** Tower of a windmill; the sails are a separate mesh at SAILS. */
+export const SAILS = { y: 9.4, z: 2.15 };
+function windmill() {
+  const parts: Geo[] = [paint(new THREE.CylinderGeometry(1.6, 2.7, 9, 12, 5).translate(0, 4, 0), '#ece0cc', 0.03, true), paint(new THREE.CylinderGeometry(2.75, 3, 1.2, 12).translate(0, 0, 0), '#8d8174', 0.06),
+    paint(new THREE.ConeGeometry(2.05, 2.3, 12).translate(0, 9.6, 0), '#a5432e', 0.06), paint(new THREE.CylinderGeometry(2.6, 2.6, 0.12, 12).translate(0, 3.2, 0), '#6b452c', 0.05), block(1.2, 2.2, 0.2, 0, 1.4, 2.42, '#4f7f86'), paint(new THREE.CylinderGeometry(0.17, 0.17, 1.6, 8).rotateX(Math.PI / 2).translate(0, SAILS.y, 1.4), '#4a3324', 0.03, true)];
+  for (const y of [4.6, 6.6]) { const w = block(0.7, 0.9, 0.15, 0, y, 2.35 - (y - 4) * 0.12, 'rgb(255,214,130)', 0); (w.attributes.color.array as Float32Array).forEach((_, i, a) => { a[i] *= 1.8; }); parts.push(w); }
+  return merge(parts);
+}
+export function sails() {
+  const parts: Geo[] = [paint(new THREE.SphereGeometry(0.34, 10, 8), '#4a3324', 0, true)];
+  for (let i = 0; i < 4; i++) {
+    const arm: Geo[] = [block(0.14, 5.6, 0.12, 0, 2.8, 0, '#6b452c'), block(1.25, 4.1, 0.03, 0.68, 3.4, 0.02, '#f2e6cc', 0.02)];
+    for (let k = 0; k < 6; k++) arm.push(block(1.3, 0.06, 0.08, 0.68, 1.4 + k * 0.8, 0.04, '#7b563b'));
+    parts.push(...arm.map((g) => g.rotateZ((i * Math.PI) / 2)));
+  }
+  return merge(parts);
 }
 
 /** Soft long shadow decal used when real shadows are off. */
@@ -300,11 +491,11 @@ function shadowDecal() {
 export const MODELS = {
   spruce: () => conifer('spruce', 'spruceTree'),
   snowSpruce: () => conifer('snowSpruce', 'snowTree'),
-  birch,
+  birch, sakura,
   rock: () => rock(3),
   grass: () => cards('grass', 0.85, 0.62, 3), flower, pebble: () => rock(1),
   bush: () => cards('bush', 1.7, 1.15, 3),
-  pillar: () => pillar(), basalt: () => basalt(), cactus: () => cactus(), deadTree: () => deadTree(), log, ramp, pole, gate, tunnel, rail, crate, sign, shadowDecal,
+  pillar: () => pillar(), basalt: () => basalt(), cactus: () => cactus(), deadTree: () => deadTree(), palm: () => palm(), hut, lantern, bale, windmill, log, ramp, pole, gate, tunnel, rail, crate, sign, shadowDecal,
 };
 export type ModelName = keyof typeof MODELS;
 
@@ -313,10 +504,13 @@ export const FAR: Partial<Record<ModelName, () => Geo>> = {
   spruce: () => cards('spruceTree', 3.4, 7, 2),
   snowSpruce: () => cards('snowTree', 3.4, 7, 2),
   birch: () => cards('birchTree', 3.6, 7, 2),
+  sakura: () => bloom(cards('birchTree', 5.4, 5.4, 2), 1.75, 0.86, 2.5),
   rock: () => rock(1),
   pillar: () => pillar(8),
   cactus: () => cactus(1, 6),
   deadTree: () => deadTree(4, 1),
   basalt: () => basalt(6),
+  palm: () => palm(4, 2, 2),
+  bale: () => paint(new THREE.CylinderGeometry(1, 1, 1.5, 14).rotateZ(Math.PI / 2).translate(0, 0.92, 0), '#ffffff', 0.04, true),
 };
 export { deer };

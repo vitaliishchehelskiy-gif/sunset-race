@@ -27,8 +27,8 @@ export class Fx {
   private wet = { uAmount: { value: 0 }, uCold: { value: 0 }, uMove: { value: new THREE.Vector3() } };
   private was = new THREE.Vector3();
   private pal = {
-    dust: ['#a98158', '#d0966a', '#e6ecfa', '#a27a52', '#6a5f62'].map((c) => new THREE.Color(c)),
-    mote: ['#ffdc98', '#ffc08a', '#ffffff', '#ff9a35', '#ff7a30'].map((c) => new THREE.Color(c)),
+    dust: ['#a98158', '#d0966a', '#e6ecfa', '#a27a52', '#6a5f62', '#b08c74', '#e2c795'].map((c) => new THREE.Color(c)),
+    mote: ['#ffdc98', '#ffc08a', '#ffffff', '#ff9a35', '#ff7a30', '#ffb4cf', '#ffe9a8'].map((c) => new THREE.Color(c)),
   };
 
   constructor(private track: Track, private calm: boolean) {
@@ -216,9 +216,9 @@ export class Fx {
       add(this.moteColor.value, this.pal.mote[b], w[b]);
     }
     this.snow.value = w[2];
-    this.leafy.value = w[3];
+    this.leafy.value = w[3] + w[5];
     this.ember.value = w[4];
-    this.fall.value = 0.25 * (w[0] + w[1]) + 1.7 * w[2] + 0.9 * w[3] - 0.8 * w[4];
+    this.fall.value = 0.25 * (w[0] + w[1]) + 1.7 * w[2] + 0.9 * w[3] - 0.8 * w[4] + 0.75 * w[5] + 0.2 * w[6];
 
     this.blob.visible = !this.track.overGap(p.s);
     this.blob.position.set(x, f.y + 0.04, z);

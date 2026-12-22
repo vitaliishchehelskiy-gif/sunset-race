@@ -9,7 +9,7 @@ import { platform } from './platform';
 import { Progress, today } from './progress';
 import { Post } from './post';
 import { Player } from './player';
-import { U } from './shading';
+import { U, setLite } from './shading';
 import { Sky } from './sky';
 import { Sunset } from './sunset';
 import { TUNNEL, Track, WATERFALL } from './track';
@@ -18,7 +18,12 @@ import { Ui } from './ui';
 import { Weather } from './weather';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = (() => {
+  try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch (e) {
+    document.body.classList.add('nogl');
+    throw e;
+  }
+})();
 renderer.info.autoReset = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -45,17 +50,20 @@ const weather = new Weather(), progress = new Progress();
 const lamp = new THREE.SpotLight('#ffeccc', 0, 95, 0.5, 0.75, 1.15);
 lamp.position.set(0, -0.35, -0.95);
 lamp.target.position.set(0, -2.5, -20);
-rider.cam.add(lamp, lamp.target);
+cockpit.root.add(lamp, lamp.target);
 const DAY = new THREE.Color('#ffb987'), MOON = new THREE.Color('#7f9cf0'), HEMI = new THREE.Color('#b4b2c4'), BOLT = new THREE.Color('#cfdcff');
 
 // Biome moods.
-const HORIZON = ['#f0b48c', '#f2a57e', '#f0bfae', '#f2bd8a', '#d9714c'].map((c) => new THREE.Color(c));
-const ZENITH = ['#3b4c8a', '#46498c', '#4a68ac', '#44549a', '#33284c'].map((c) => new THREE.Color(c));
-const HAZE = [400, 420, 300, 370, 290];
+const HORIZON = ['#f0b48c', '#f2a57e', '#f0bfae', '#f2bd8a', '#d9714c', '#f4b0b4', '#ffc08c'].map((c) => new THREE.Color(c));
+const ZENITH = ['#3b4c8a', '#46498c', '#4a68ac', '#44549a', '#33284c', '#5b4a94', '#2c6a9c'].map((c) => new THREE.Color(c));
+const HAZE = [400, 420, 300, 370, 290, 390, 440];
 const FWD = new THREE.Vector3(), AIM = new THREE.Vector3(), LX = new THREE.Vector3(), LY = new THREE.Vector3(), LD = new THREE.Vector3();
 
+/** The rider's own pause and the slow start after it. */
+let held = false, pace = 1;
+
 let zone = -1;
-let daily = false, garage = false, crashedAt = 0, splash = 0;
+let daily = false, garage = false, menu = false, crashedAt = 0, splash = 0;
 let lesson = 0, jumps = 0, overTime = 0, shown = false, paused = false, seed = 0;
 
 const player = new Player(track, input, {
@@ -106,24 +114,47 @@ track.onFall = (s, l) => {
 weather.onBolt = (delay) => { if (!sunset.over) sound.thunder(delay); };
 progress.onDone = (_, reward) => { ui.questDone(progress, reward); sound.prize(); };
 
-function dress() { cockpit.dress(progress.use.bike, progress.use.bar, progress.use.glove); }
+function dress() { cockpit.dress(progress.use); }
 
 function openGarage() {
   restart();
   garage = true;
-  cockpit.stand = true;
+  cockpit.show = 'bike';
   player.speed = 0;
   sound.setOver(true);
-  ui.garage(progress, (slot, i) => {
+  ui.garage(progress, (slot) => { cockpit.show = slot; }, (slot, i) => {
     const ok = progress.pick(slot, i);
     if (ok) dress();
     return ok;
   });
 }
+/** The menu lies over a bike waiting at the start line. */
+function openMenu() {
+  daily = false;
+  restart();
+  menu = true;
+  player.speed = 0;
+  sound.setOver(true);
+  showMenu();
+}
+function showMenu() { ui.menu(progress, sound.on); }
 function ride() { (document.activeElement as HTMLElement | null)?.blur(); restart(); }
 
+/** The rider's own pause; the platform can pause the game on top of it. */
+function hold(v: boolean) {
+  if (v && (menu || garage || sunset.over)) return;
+  held = v;
+  ui.pause(v);
+  setPaused(v);
+  // Time starts slowly, so nobody crashes right after a pause.
+  if (!v) pace = 0.1;
+}
+
 function restart() {
-  garage = cockpit.stand = false;
+  if (held) hold(false);
+  pace = 1;
+  garage = menu = false;
+  cockpit.show = null;
   progress.renew();
   crashedAt = splash = 0;
   const fixed = new URLSearchParams(location.search).get('seed');
@@ -153,15 +184,31 @@ function showResult() {
   shown = true;
   const score = player.score, record = progress.finish(score, player.s, daily);
   void platform.sendScore(score);
-  ui.showResult(score, progress, Math.floor(player.s), player.stunts, record, daily);
+  ui.showResult(score, progress, Math.floor(player.s), player.stunts, record, daily, rider.calm);
 }
 
 input.onGesture = () => sound.unlock();
-input.onMute = () => sound.toggleMute();
-input.onTap = () => { if (shown && !garage && overTime > 0.9) ride(); };
+input.onMute = () => { sound.toggleMute(); ui.sound(sound.on); };
+// Buttons do not reach the canvas, so they wake the sound themselves.
+addEventListener('click', () => sound.unlock());
+input.onPause = () => hold(!held);
+input.onTap = (key) => { if (held) { if (key) hold(false); } else if (menu ? key : shown && !garage && overTime > 0.9) ride(); };
 document.getElementById('b-garage')!.onclick = openGarage;
 document.getElementById('b-daily')!.onclick = () => { daily = !daily; ride(); };
 document.getElementById('g-ride')!.onclick = ride;
+document.getElementById('b-menu')!.onclick = document.getElementById('g-menu')!.onclick = openMenu;
+// The button used on the move never takes the focus: Space must stay a trick.
+document.getElementById('b-pause')!.onmousedown = (e) => e.preventDefault();
+document.getElementById('b-pause')!.onclick = () => hold(true);
+document.getElementById('p-go')!.onclick = () => hold(false);
+document.getElementById('p-again')!.onclick = ride;
+document.getElementById('p-menu')!.onclick = openMenu;
+document.getElementById('p-sound')!.onclick = () => input.onMute();
+document.getElementById('b-again')!.onclick = ride;
+document.getElementById('m-ride')!.onclick = ride;
+document.getElementById('m-daily')!.onclick = () => { daily = true; ride(); };
+document.getElementById('m-garage')!.onclick = openGarage;
+document.getElementById('m-sound')!.onclick = () => input.onMute();
 
 function step() {
   const dt = CFG.step;
@@ -172,7 +219,7 @@ function step() {
     progress.peak('dist', player.s);
     progress.peak('clean', player.s - crashedAt);
     if (track.risked(player.prevS, player.s, player.lateral)) progress.add('risky');
-    const fall = track.waterAt(player.s) - 0.8;
+    const fall = track.waterAt(player.s);
     if (player.prevS < fall && player.s >= fall) { splash = 1; sound.splash(); fx.flash(0.25); }
   }
   if (sunset.update(dt, player.s)) finish();
@@ -207,14 +254,13 @@ function present(alpha: number, dt: number) {
   const z = Math.floor(player.s / CFG.track.biomeLength);
   if (z !== zone) {
     zone = z;
-    if (!garage) ui.biome(track.biomeAt(player.s), weather.at(player.s), daily && z === 0);
+    if (!garage && !menu) ui.biome(track.biomeAt(player.s), weather.at(player.s), daily && z === 0);
     if (z) sound.gate();
   }
   fx.update(player, dt, lead, sunset.over);
   splash = Math.max(0, splash - dt * 0.4);
   post.drops.value = garage ? 0 : Math.max(splash, weather.rain * (1 - w[2]) * (track.placeAt(player.s) === TUNNEL ? 0.25 : 0.7));
   fx.rain(track.placeAt(player.s) === TUNNEL ? 0 : weather.rain, w[2], cam.position, dt);
-  ui.fork(sunset.over || garage ? 0 : track.choice(player.s));
   const at = track.placeAt(player.s), place = at === WATERFALL ? TUNNEL : at <= TUNNEL ? at : 0;
   sound.update({
     speed: player.speed, airborne: player.airborne, flow: player.flow, lead, weights: w, place, rain: weather.rain * (1 - w[2]) * (garage ? 0 : 1),
@@ -222,7 +268,7 @@ function present(alpha: number, dt: number) {
     ramp: !player.airborne && player.y > 0.02, skid: Math.abs(player.latV), down: player.crashTimer > 0.35,
   });
   ui.update(player.score, player.flow, player.combo, player.speed, lead);
-  ui.hints(!garage && !sunset.over && !player.airborne && player.time < 1.9, !sunset.over && player.airborne && lesson < 3 && jumps <= 9 && !input.flip && player.pose < 0 ? lesson : -1);
+  ui.hints(!garage && !menu && !sunset.over && !player.airborne && player.time < 1.9, !sunset.over && player.airborne && lesson < 3 && jumps <= 9 && !input.flip && player.pose < 0 ? lesson : -1);
   renderFrame();
 }
 
@@ -257,8 +303,18 @@ function aimShadow(cam: THREE.PerspectiveCamera) {
   sunLight.position.copy(AIM).addScaledVector(LD, 130);
 }
 
-/** 3: everything, 2: no contact shadows, 1: smaller shadows and buffers, 0: no shadows, no glow. */
-let tier = matchMedia('(pointer: coarse)').matches ? 1 : 3;
+const touch = matchMedia('(pointer: coarse)').matches;
+/** A first guess from the hardware; adapt() corrects it while riding. */
+function guessTier() {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  if (/swiftshader|llvmpipe|softpipe|basic render|mali-(4|t)|adreno \(tm\) [2-5]\d\d|powervr (sgx|rogue ge)/i.test(gpu)) return 0;
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
+  if (touch) return memory <= 2 || navigator.hardwareConcurrency <= 4 && memory <= 3 ? 0 : 1;
+  return memory <= 4 || /intel(?!.*arc)|radeon\(tm\) (vega \d+ )?graphics/i.test(gpu) ? 2 : 3;
+}
+/** 3: everything, 2: no contact shadows, 1: smaller shadows and buffers, 0: no shadows, no glow, simpler ground. */
+let tier = guessTier();
 function applyTier() {
   const real = tier > 0;
   renderer.shadowMap.enabled = real;
@@ -267,11 +323,13 @@ function applyTier() {
   sunLight.shadow.mapSize.setScalar(tier >= 2 ? CFG.render.shadowMap : CFG.render.shadowMap / 2);
   sunLight.shadow.map?.dispose();
   sunLight.shadow.map = null;
-  track.setRealShadows(real);
+  track.setDetail(real, tier ? 1 : 0.5);
+  setLite(!real);
   post.effects = real;
   post.corners = tier === 3;
-  mirrorEvery = tier >= 2 ? 2 : 4;
+  mirrorEvery = tier >= 2 ? 2 : tier ? 4 : 6;
   resize();
+  post.warm(scene, rider.cam);
 }
 
 let frame = 0, scale = 1, slow = 0, fast = 0, mirrorEvery = 2;
@@ -289,7 +347,7 @@ function renderFrame() {
 }
 
 function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, CFG.render.maxDpr) * scale;
+  const dpr = Math.min(devicePixelRatio || 1, CFG.render.maxDpr, Math.sqrt(CFG.render.pixels[tier] / Math.max(1, innerWidth * innerHeight))) * scale;
   renderer.setPixelRatio(dpr);
   renderer.setSize(innerWidth, innerHeight, false);
   post.resize(innerWidth * dpr, innerHeight * dpr, tier >= 2 && dpr < 1.5 ? 4 : tier ? 2 : 0);
@@ -297,16 +355,26 @@ function resize() {
 }
 addEventListener('resize', () => { resize(); if (paused) present(1, 0); });
 
+/** Average frame time, its value at the last step down, and how many steps in a row changed nothing. */
+let mean = 0, before = 0, useless = 0;
+
 /** Drop resolution on slow devices, give it back when there is headroom. */
 function adapt(dt: number) {
+  mean += (dt - mean) * 0.05;
   if (dt > CFG.render.slowFrame) { slow++; fast = 0; } else { fast++; slow = Math.max(0, slow - 0.25); }
+  if (slow > 40 && (tier > 0 || scale > CFG.render.minScale)) {
+    useless = before && mean > before * 0.95 ? useless + 1 : 0;
+    before = mean;
+    // Battery savers lock the screen at 30 frames: a blurrier picture would not make it faster.
+    if (tier === 0 && useless > 2 && Math.abs(mean - 1 / 30) < 0.002) { slow = -1e9; return; }
+  }
   if (slow > 40 && tier > 0) {
     tier--;
     slow = 0;
     applyTier();
   } else if (slow > 40 && scale > CFG.render.minScale) {
     scale = Math.max(CFG.render.minScale, scale - 0.15);
-    mirrorEvery = 4;
+    mirrorEvery = Math.max(mirrorEvery, 4);
     slow = 0;
     resize();
   } else if (fast > 1500 && scale < 1) {
@@ -323,11 +391,14 @@ let last = 0, acc = 0, first = true;
 function loop(now: number) {
   requestAnimationFrame(loop);
   if (paused) { last = now; return; }
+  // Phones with 120 Hz screens draw every other frame: cooler and easier on the battery.
+  if (touch && now - last < 10) return;
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(raw, 0.1);
   last = now;
   if (raw < 0.5) adapt(raw);
-  acc += dt;
-  while (acc >= CFG.step) { if (!garage) step(); acc -= CFG.step; }
+  pace = Math.min(1, pace + dt * 0.8);
+  acc += dt * pace;
+  while (acc >= CFG.step) { if (!garage && !menu) step(); acc -= CFG.step; }
   present(acc / CFG.step, dt);
   if (first) {
     first = false;
@@ -343,19 +414,27 @@ function setPaused(v: boolean) {
   sound.pause(v);
 }
 
-platform.onPause(() => setPaused(true), () => setPaused(false));
+platform.onPause(() => setPaused(true), () => { if (!held) setPaused(false); });
 sound.setAllowed(platform.audioEnabled());
 platform.onAudio((v) => sound.setAllowed(v));
-void platform.language().then((l) => ui.language(l));
-void progress.load().then(() => { dress(); if (!garage && !shown) ui.quests(progress, 6); });
+void platform.language().then((l) => { ui.language(l); if (menu) showMenu(); });
+void progress.load().then(() => {
+  // Development only: ?coins=5000 fills the wallet.
+  if (import.meta.env.DEV) progress.topUp(Number(new URLSearchParams(location.search).get('coins')));
+  dress();
+  if (menu) showMenu();
+  else if (!garage && !shown) ui.quests(progress, 6);
+});
 
 ui.language('en');
-restart();
+openMenu();
 applyTier();
 rider.snap();
 cockpit.light(renderer, sky.group);
+// Phones may take the GPU away in the background; what was drawn into textures has to be drawn again.
+canvas.addEventListener('webglcontextrestored', () => { applyTier(); cockpit.light(renderer, sky.group); });
 requestAnimationFrame((t) => { last = t; loop(t); });
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { __game: { progress, weather, openGarage, ride, player, sound, Sound, cockpit, fx, ui, sunset, track, input, rider, renderer, scene, U, step, present, restart, setPaused, get seed() { return seed; }, get scale() { return scale; }, get tier() { return tier; }, setTier(t: number) { tier = t; applyTier(); }, post, sunLight, hemi } });
+  Object.assign(window, { __game: { hold, progress, weather, openMenu, openGarage, ride, player, sound, Sound, cockpit, fx, ui, sunset, track, input, rider, renderer, scene, U, step, present, restart, setPaused, get seed() { return seed; }, adapt, get scale() { return scale; }, get tier() { return tier; }, setTier(t: number) { tier = t; applyTier(); }, post, sunLight, hemi } });
 }

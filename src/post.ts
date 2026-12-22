@@ -37,7 +37,11 @@ export class Post {
   /** Water on the glasses, 0..1. */
   readonly drops = { value: 0 };
 
+  /** Old GPUs cannot draw into float buffers; they lose some glow but still work. */
+  private type: THREE.TextureDataType;
+
   constructor(private r: THREE.WebGLRenderer) {
+    this.type = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType;
     const mat = (uniforms: Record<string, THREE.IUniform>, fragmentShader: string) =>
       new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: 'varying vec2 vUv;' + fragmentShader, depthTest: false, depthWrite: false });
     this.bright = mat({ t: this.tex }, `uniform sampler2D t; void main(){
@@ -134,7 +138,7 @@ export class Post {
 
   resize(w: number, h: number, samples: number) {
     for (const t of [this.scene, this.a, this.b, this.c, this.d, this.rays, this.ao]) t?.dispose();
-    const rt = (k: number, s = 0, depth = false) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), { type: THREE.HalfFloatType, samples: s, depthBuffer: depth });
+    const rt = (k: number, s = 0, depth = false) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), { type: this.type, samples: s, depthBuffer: depth });
     this.scene = rt(1, samples, true);
     if (this.corners && samples) {
       this.scene.depthTexture = new THREE.DepthTexture(this.scene.width, this.scene.height, THREE.UnsignedIntType);
@@ -161,6 +165,13 @@ export class Post {
       this.dir.value.set(0, i / src.height);
       this.pass(this.blur, tmp.texture, src);
     }
+  }
+
+  /** Build every shader now, so rain or a waterfall does not freeze the first frame it appears in. */
+  warm(scene: THREE.Scene, cam: THREE.Camera) {
+    this.r.setRenderTarget(this.scene);
+    this.r.compile(scene, cam);
+    this.r.setRenderTarget(null);
   }
 
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, speed: number) {

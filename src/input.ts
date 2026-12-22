@@ -7,9 +7,11 @@ export class Input {
   flip = false;
   /** Chosen turn: 0 any, 1 back, 2 front, -3 left, 3 right. */
   dir = 0;
-  onTap: () => void = () => {};
+  /** `key` tells Space or Enter from a touch. */
+  onTap: (key: boolean) => void = () => {};
   onGesture: () => void = () => {};
   onMute: () => void = () => {};
+  onPause: () => void = () => {};
   private drag = 0;
   private airborne = false;
   private steerId = -1;
@@ -26,7 +28,7 @@ export class Input {
     el.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       this.onGesture();
-      this.onTap();
+      this.onTap(false);
       // Only a press that begins in the air can start a flip.
       if (this.airborne && this.flipId < 0) {
         this.flipId = e.pointerId;
@@ -63,7 +65,8 @@ export class Input {
       if (e.target instanceof HTMLButtonElement) return;
       this.keys.add(e.code);
       if (e.code === 'KeyM') this.onMute();
-      if (e.code === 'Space' || e.code === 'Enter') this.onTap();
+      if (e.code === 'KeyP') this.onPause();
+      if (e.code === 'Space' || e.code === 'Enter') this.onTap(true);
       if (/^(Space|ArrowUp|ArrowDown|KeyW|KeyS)$/.test(e.code) && this.airborne && !this.flipKey) {
         this.flipKey = e.code;
         this.press(/Up|W/.test(e.code) ? 1 : /Down|KeyS/.test(e.code) ? 2 : Math.sign(this.side) * 3);

@@ -112,11 +112,13 @@ const SURFACE: Record<Variant, string> = {
     slope *= (1. - steep * .8) * (1. - smoothstep(30., 100., dist));
     // Sharp gravel right under the wheels.
     float close = rm * (1. - smoothstep(3., 13., dist)) * (1. - vMat.z * .6);
+    #ifndef LITE
     if (close > .01) {
       vec4 n4 = texture2D(uNoise, P * 2.6 + n1.rg * .15);
       rd *= mix(1., .72 + .5 * n4.r + .35 * smoothstep(.35, .8, n4.g), close);
       slope += (texture2D(uSlope, P * 2.6 + n1.rg * .15).zw * 2. - 1.) * close * .17;
     }
+    #endif
     // Puddles collect in the ruts of soft ground, ice on snow.
     wet = smoothstep(.65 - uRain * .2, .76 - uRain * .08, n3.g * .25 + n1.r * .5 + texture2D(uNoise, P * .071 + .5).r * .42 + rut * .05) * rm * clamp(vMat.y + vMat.z * .55 + uRain * .8, 0., 1.) * (1. - smoothstep(40., 90., dist));
     rd *= 1. - .5 * smoothstep(0., .45, wet) * (1. - vMat.z * .7);
@@ -150,14 +152,18 @@ const LIGHT: Partial<Record<Variant, string>> = {
     vec3 sunV = normalize((viewMatrix * vec4(uSun, 0.)).xyz), hv = normalize(sunV + normalize(vViewPosition));
     float gl = pow(max(dot(normal, hv), 0.), 26.);
     reflectedLight.directDiffuse += vec3(1., .55, .26) * gl * lit * mix(.22, .75, vMat.z);
+    #ifndef LITE
     float glint = step(.86, texture2D(uNoise, P * 5.3).g) * vMat.z * (1. - smoothstep(6., 26., dist));
     reflectedLight.directDiffuse += vec3(1.4, 1.1, .9) * glint * lit * .8;
+    #endif
     if (wet > .01) {
       vec3 vd = normalize(vWP - cameraPosition), wn = normalize(vWN + vec3(slope.x, 0., slope.y) * .4), rr = reflect(vd, wn);
       rr.y = abs(rr.y);
       float fres = .05 + .95 * pow(1. - max(dot(-vd, wn), 0.), 4.);
       vec3 mir = mix(hazeColor(rr), uZenith, smoothstep(.05, .6, rr.y)) + vec3(5., 2.6, 1.1) * pow(max(dot(rr, uSun), 0.), 180.) * (1. - uNight);
+      #ifndef LITE
       mir *= .55 + .45 * smoothstep(.25, .6, texture2D(uNoise, rr.xz / (rr.y + .3) * .35).r);
+      #endif
       reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, mir, wet * fres);
     }
     reflectedLight.directDiffuse += lava;`,
@@ -167,24 +173,71 @@ const LIGHT: Partial<Record<Variant, string>> = {
     reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.9, 1.0, .38) * thru * .5;`,
 };
 
-/** Moving water with foam, see-through where the sheet tears. */
+/** Falling streams, pools, spray and a faint rainbow; see waterfall() for the attribute. */
 export const waterMaterial = () => new THREE.ShaderMaterial({
   uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  vertexShader: 'varying vec2 vU; varying vec3 vWP; void main(){ vU = uv; vWP = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWP, 1.); }',
-  fragmentShader: `varying vec2 vU; varying vec3 vWP; ${GLSL}
+  vertexShader: `attribute vec4 aW; uniform float uTime; varying vec2 vU; varying vec3 vWP; varying vec4 vK;
     void main(){
-      vec3 deep = mix(uZenith * 1.1 + uHorizon * .25, vec3(.75, .85, 1.) * .6, .4), c; float a;
-      if (vU.y >= 0.) {
-        float x = vU.x * 3.4, fall = uTime * .62 + (1. - vU.y) * .25;
-        float n = texture2D(uNoise, vec2(x, vU.y * .33 + fall)).r * .55 + texture2D(uNoise, vec2(x * 3.1 + .4, vU.y * .8 + fall * 1.7)).r * .45;
-        float foam = smoothstep(.42, .7, n) + smoothstep(.25, 0., vU.y) * .6;
-        c = mix(deep * .7, vec3(1.15, 1.12, 1.1), clamp(foam, 0., 1.));
-        a = clamp(.34 + foam * .55, 0., .93) * smoothstep(0., .04, vU.x) * smoothstep(1., .96, vU.x);
+      vU = uv; vK = aW;
+      vec4 w = modelMatrix * vec4(position, 1.);
+      if (aW.x > 1.5 && aW.x < 2.5) {
+        // Puffs swell, rise and drift away from the fall.
+        float t = fract(uTime * (.16 + aW.y * .14) + aW.y * 7.);
+        vec3 r = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(0., 1., 0.);
+        w.xyz += (r * uv.x + up * uv.y) * aW.z * (.45 + t * 1.1) + up * t * 2.8 + (modelMatrix * vec4(0., 0., t * 2.2, 0.)).xyz;
+        vK.w = smoothstep(0., .2, t) * (1. - t);
+      }
+      vWP = w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: `varying vec2 vU; varying vec3 vWP; varying vec4 vK; ${GLSL}
+    void main(){
+      vec3 white = mix(vec3(.92, .97, 1.02), uHorizon * 1.25, .3), deep = mix(vec3(.05, .2, .23), uZenith, .3), c; float a;
+      if (vK.x < .5) {
+        // Fall time grows with the root of the height: water speeds up and stretches on its way.
+        float d = max(vU.y, 0.), q = sqrt(d + 1.) + min(vU.y, 0.) * .12, x = vU.x + vK.w * 1.7;
+        float n1 = texture2D(uNoise, vec2(x * .16, q * .34 - uTime * .75)).r, n2 = texture2D(uNoise, vec2(x * .53 + .3, q * .5 - uTime * 1.1)).r, n3 = texture2D(uNoise, vec2(x * 1.5, q * .8 - uTime * 1.75)).r;
+        float n = n1 * .42 + n2 * .36 + n3 * .22, down = smoothstep(0., 9., d);
+        float foam = smoothstep(.56 - .16 * down, .74 - .14 * down, n);
+        float side = min(vK.y, 1. - vK.y) * vK.z;
+        c = mix(deep * 1.6 + white * .16, white * (.72 + .5 * n3), clamp(foam + down * .22, 0., 1.));
+        // Light comes through the thin glassy lip.
+        c += uHorizon * .3 * (1. - uNight) * (1. - smoothstep(0., 3., d));
+        a = mix(.86, .3, down) + foam * .62;
+        a -= (1. - smoothstep(.3, .46, n1 * .6 + n2 * .4)) * down * .5;
+        a = clamp(a, 0., .96) * smoothstep(0., .8, side + (n2 - .45) * 1.5 * min(1., vK.z * .3));
+        if (vK.w > .5 && vK.w < 1.5) a *= .62;
+        if (vK.w > 1.5) a = max(a, .5 * smoothstep(.1, .7, side));
+      } else if (vK.x < 1.5) {
+        vec2 p = vU; float ax = abs(p.x);
+        float n = texture2D(uNoise, p * vec2(.13, .1) - vec2(0., uTime * .09)).r * .55 + texture2D(uNoise, p * .37 + vec2(uTime * .05, -uTime * .16)).r * .45;
+        if (vK.y > .5) {
+          // A thin foamy wash on the road, right under the curtain.
+          float edge = length(vec2(p.x / 6.4, p.y / (p.y > 0. ? 3.3 : 2.4)));
+          c = white * (.75 + .4 * n);
+          a = smoothstep(1., .25, edge + (n - .5) * .9) * (.35 + .55 * smoothstep(.42, .6, n));
+        } else {
+          vec2 sl = texture2D(uSlope, p * .16 - vec2(0., uTime * .07)).xy + texture2D(uSlope, p * .4 + uTime * .06).xy - 1.;
+          vec3 v = normalize(vWP - cameraPosition), N = normalize(vec3(sl.x * .35, 1., sl.y * .35)), r = reflect(v, N);
+          r.y = abs(r.y);
+          float fres = .06 + .94 * pow(1. - max(dot(-v, N), 0.), 4.);
+          c = mix(vec3(.045, .16, .17), mix(hazeColor(r), uZenith, smoothstep(.1, .7, r.y)) * .85, fres);
+          c += vec3(3., 1.6, .7) * pow(max(dot(r, uSun), 0.), 90.) * (1. - uNight) * (1. - uCover);
+          // Foam boils under the falls and rings run out from it.
+          float hit = min(min(length(p - vec2(-12.6, 0.6)), length(p - vec2(13.2, 0.6))), length(vec2(max(ax - 5.5, 0.) * 1.2, p.y)));
+          float boil = smoothstep(3.4, .2, hit + (n - .5) * 7.), ring = smoothstep(.55, .95, sin(hit * 3.2 - uTime * 4. + n * 6.)) * smoothstep(9., 2., hit) * .16;
+          c = mix(c, white, clamp(boil + ring, 0., .95));
+          a = .93 * smoothstep(14., 11.5, p.y + n * 2.) * smoothstep(21.7, 19., ax + n * 2.);
+        }
+      } else if (vK.x < 2.5) {
+        float l = length(vU), n = texture2D(uNoise, vU * .16 + vK.y * 3. + uTime * .03).r;
+        c = white;
+        a = smoothstep(1., .1, l + (n - .5) * .9) * vK.w * .34;
       } else {
-        vec2 p = vec2(vU.x, -vU.y - 1.) - .5;
-        float n = texture2D(uNoise, vWP.xz * .35 + vec2(0., uTime * .35)).r * .6 + texture2D(uNoise, vWP.xz * .9 - uTime * .22).r * .4;
-        c = mix(deep, vec3(1.1), smoothstep(.4, .65, n));
-        a = smoothstep(.5, .12, length(p) + (n - .5) * .3) * .8;
+        // Rainbow in the spray, only by daylight.
+        vec3 band = clamp(abs(fract((1. - vU.y) * .78 + vec3(0., .667, .333)) * 6. - 3.) - 1., 0., 1.);
+        c = mix(vec3(.9), band, .6) * 1.1;
+        a = sin(vU.y * 3.1416) * smoothstep(0., .25, vU.x) * smoothstep(1., .75, vU.x) * .075 * (1. - uNight) * (1. - uCover * .7);
       }
       c *= mix(1., .16, uNight);
       gl_FragColor = vec4(worldGrade(c, vWP), a);
@@ -192,9 +245,19 @@ export const waterMaterial = () => new THREE.ShaderMaterial({
     }`,
 });
 
+const patched: THREE.Material[] = [];
+let lite = false;
+/** Weak devices get shaders without the finest ground detail. */
+export function setLite(v: boolean) {
+  if (v === lite) return;
+  lite = v;
+  for (const m of patched) m.needsUpdate = true;
+}
+
 /** Patch a lit material with the sunset shadow, haze and procedural surface detail. */
 export function patch<M extends THREE.Material>(m: M, variant: Variant): M {
-  m.customProgramCacheKey = () => 'world-' + variant;
+  patched.push(m);
+  m.customProgramCacheKey = () => 'world-' + variant + (lite ? '-lite' : '');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     const [decl, body] = VERT[variant];
@@ -211,6 +274,7 @@ export function patch<M extends THREE.Material>(m: M, variant: Variant): M {
         vWP = (modelMatrix * wp4).xyz;`);
     let f = s.fragmentShader
       .replace('#include <common>', `#include <common>
+        ${lite ? '#define LITE' : ''}
         varying vec3 vWP; uniform float uRealShadows; ${decl.replace(/attribute[^;]*;/g, '')}
         ${GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>

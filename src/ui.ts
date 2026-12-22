@@ -3,37 +3,51 @@ import { PRICES, SLOTS, type Progress, type Quest, type QuestId, type Slot } fro
 import type { Landed } from './tricks';
 
 const TEXT = {
-  ru: { near: 'Впритирку', tricks: ['Бэкфлип', 'Фронтфлип', 'Вертушка 360', 'Бочка', 'Без рук', 'Хлопок', 'Барспин', 'Тейблтоп', 'Супермен'], clean: 'Чисто', crash: 'Падение', best: 'Рекорд', record: 'Новый рекорд!', meters: 'Метры', stunts: 'Трюки', air: ['Держи — вращение', 'Тап — трюк руками', 'Свайп — выбери вращение'], again: 'Тап — ещё раз', night: 'Ночь догнала', kmh: 'км/ч', m: 'м', mega: 'Мегапрыжок', biomes: ['Лес', 'Каньон', 'Снега', 'Осенняя роща', 'Вулкан'],
-    weather: ['', 'дождь', 'туман', 'гроза', 'ночь'], snow: 'метель', danger: 'Коротко и опасно', calm: 'Спокойный объезд',
+  ru: { near: 'Впритирку', tricks: ['Бэкфлип', 'Фронтфлип', 'Вертушка 360', 'Бочка', 'Без рук', 'Хлопок', 'Барспин', 'Тейблтоп', 'Супермен', 'Икс-ап', 'Тейлвип', 'Крэнкфлип', 'Ноги в стороны', 'Бег по воздуху', 'Кэн-кэн', 'Подброс велика', 'За седло'], clean: 'Чисто', crash: 'Падение', best: 'Рекорд', record: 'Новый рекорд!', meters: 'Метры', stunts: 'Трюки', air: ['Держи — вращение', 'Тап — трюк', 'Свайп — выбери вращение'], night: 'Ночь догнала', kmh: 'км/ч', m: 'м', mega: 'Мегапрыжок', biomes: ['Лес', 'Каньон', 'Снега', 'Осенняя роща', 'Вулкан', 'Сад сакуры', 'Тропики'],
+    weather: ['', 'дождь', 'туман', 'гроза', 'ночь'], snow: 'метель',
     quest: {
       back: 'Сделай бэкфлипы', tricks: 'Сделай трюки', clean: 'Метры без падений', near: 'Проедь впритирку', orbs: 'Собери искры', mega: 'Сделай мегапрыжки',
       combo: 'Два трюка за прыжок', flow: 'Набери множитель', dist: 'Проедь метры', risky: 'Выбери опасную дорогу',
     } as Record<QuestId, string>,
-    garage: 'Гараж', daily: 'Трасса дня', random: 'Случайная трасса', today: 'Сегодня', ride: 'Поехали', coins: 'Монеты', done: 'Задание выполнено', poor: 'Не хватает монет',
-    slots: { bike: 'Велосипед', bar: 'Руль', glove: 'Перчатки' } as Record<Slot, string>,
+    title: ['Гонка', 'с закатом'], pause: 'Пауза', go: 'Продолжить', restart: 'Заново', next: 'До звания',
+    ranks: ['Турист', 'Любитель кочек', 'Гроза трамплинов', 'Укротитель руля', 'Бэкфлип-барон', 'Повелитель заката', 'Легенда склона'],
+    menu: 'Меню', sound: ['Звук: выкл', 'Звук: вкл'], garage: 'Гараж', daily: 'Трасса дня', random: 'Случайная трасса', today: 'Сегодня', ride: 'Поехали', coins: 'Монеты', done: 'Задание выполнено', poor: 'Не хватает монет',
+    slots: { bike: 'Велосипед', paint: 'Краска', wheel: 'Колёса', bar: 'Руль', glove: 'Перчатки', jacket: 'Куртка', shoe: 'Обувь' } as Record<Slot, string>,
     items: {
-      bike: ['Закат', 'Лагуна', 'Лимон с крылом', 'Городской с корзиной', 'Золотой'], bar: ['Обычный', 'Кроссовый', 'С рогами', 'С кисточками', 'С гирляндой'],
-      glove: ['Графит', 'Красные', 'Мятные', 'Скелет', 'Золотые'],
+      bike: ['Закат', 'Лагуна', 'Лимон с крылом', 'Городской с корзиной', 'Золотой', 'БМХ', 'Даунхилл', 'Фэтбайк', 'Чоппер', 'Электромото', 'Неон'],
+      paint: ['Заводская', 'Красная', 'Синяя', 'Розовая', 'Белая', 'Чёрная матовая', 'Хром', 'Хамелеон', 'Пламя'], wheel: ['Обычные', 'Белобокие', 'Красные', 'Литые', 'Золотые', 'Диски', 'Неоновые'],
+      bar: ['Обычный', 'Кроссовый', 'С рогами', 'С кисточками', 'С гирляндой', 'БМХ', 'Неоновый', 'С фарами'], glove: ['Графит', 'Красные', 'Мятные', 'Скелет', 'Золотые', 'Синие', 'Кожаные'],
+      jacket: ['Под перчатки', 'Жёлтая', 'Джинсовая', 'Гоночная', 'Лётная', 'Полосатая'], shoe: ['Рыжие кеды', 'Белые кеды', 'Красные', 'Ботинки', 'Мятный костюм', 'Фиолетовые'],
     } as Record<Slot, string[]>,
   },
-  en: { near: 'Close call', tricks: ['Backflip', 'Frontflip', '360 spin', 'Barrel roll', 'No-hander', 'Clap', 'Barspin', 'Tabletop', 'Superman'], clean: 'Clean', crash: 'Crash', best: 'Best', record: 'New record!', meters: 'Metres', stunts: 'Tricks', air: ['Hold to flip', 'Tap for a pose', 'Swipe to pick a spin'], again: 'Tap to ride again', night: 'Night caught you', kmh: 'km/h', m: 'm', mega: 'Mega jump', biomes: ['Forest', 'Canyon', 'Snowfields', 'Autumn grove', 'Volcano'],
-    weather: ['', 'rain', 'fog', 'storm', 'night'], snow: 'blizzard', danger: 'Short and risky', calm: 'Safe way round',
+  en: { near: 'Close call', tricks: ['Backflip', 'Frontflip', '360 spin', 'Barrel roll', 'No-hander', 'Clap', 'Barspin', 'Tabletop', 'Superman', 'X-up', 'Tailwhip', 'Crankflip', 'No-footer', 'Air run', 'Can-can', 'Bikeflip', 'Seat grab'], clean: 'Clean', crash: 'Crash', best: 'Best', record: 'New record!', meters: 'Metres', stunts: 'Tricks', air: ['Hold to flip', 'Tap for a pose', 'Swipe to pick a spin'], night: 'Night caught you', kmh: 'km/h', m: 'm', mega: 'Mega jump', biomes: ['Forest', 'Canyon', 'Snowfields', 'Autumn grove', 'Volcano', 'Sakura garden', 'Tropics'],
+    weather: ['', 'rain', 'fog', 'storm', 'night'], snow: 'blizzard',
     quest: {
       back: 'Land backflips', tricks: 'Land tricks', clean: 'Metres without a crash', near: 'Close calls', orbs: 'Collect sparks', mega: 'Hit mega jumps',
       combo: 'Two tricks in one jump', flow: 'Reach the multiplier', dist: 'Ride metres', risky: 'Take the risky road',
     } as Record<QuestId, string>,
-    garage: 'Garage', daily: 'Daily track', random: 'Random track', today: 'Today', ride: 'Ride', coins: 'Coins', done: 'Quest complete', poor: 'Not enough coins',
-    slots: { bike: 'Bike', bar: 'Handlebar', glove: 'Gloves' } as Record<Slot, string>,
+    title: ['Sunset', 'Race'], pause: 'Paused', go: 'Continue', restart: 'Restart', next: 'Next rank',
+    ranks: ['Tourist', 'Bump lover', 'Ramp raider', 'Handlebar tamer', 'Backflip baron', 'Sunset lord', 'Slope legend'],
+    menu: 'Menu', sound: ['Sound: off', 'Sound: on'], garage: 'Garage', daily: 'Daily track', random: 'Random track', today: 'Today', ride: 'Ride', coins: 'Coins', done: 'Quest complete', poor: 'Not enough coins',
+    slots: { bike: 'Bike', paint: 'Paint', wheel: 'Wheels', bar: 'Handlebar', glove: 'Gloves', jacket: 'Jacket', shoe: 'Shoes' } as Record<Slot, string>,
     items: {
-      bike: ['Sunset', 'Lagoon', 'Lemon with a fender', 'City with a basket', 'Gold'], bar: ['Plain', 'Motocross', 'Bar ends', 'Streamers', 'Fairy lights'],
-      glove: ['Graphite', 'Red', 'Mint', 'Skeleton', 'Gold'],
+      bike: ['Sunset', 'Lagoon', 'Lemon with a fender', 'City with a basket', 'Gold', 'BMX', 'Downhill', 'Fat bike', 'Chopper', 'Electric moto', 'Neon'],
+      paint: ['Factory', 'Red', 'Blue', 'Pink', 'White', 'Matte black', 'Chrome', 'Chameleon', 'Flame'], wheel: ['Plain', 'Whitewalls', 'Red', 'Cast', 'Gold', 'Discs', 'Neon'],
+      bar: ['Plain', 'Motocross', 'Bar ends', 'Streamers', 'Fairy lights', 'BMX', 'Neon', 'Rally lamps'], glove: ['Graphite', 'Red', 'Mint', 'Skeleton', 'Gold', 'Blue', 'Leather'],
+      jacket: ['Match gloves', 'Yellow', 'Denim', 'Racing', 'Bomber', 'Striped'], shoe: ['Rust sneakers', 'White sneakers', 'Red', 'Boots', 'Mint suit', 'Purple'],
     } as Record<Slot, string[]>,
   },
 };
+/** Score needed for every rank. */
+const RANKS = [0, 1000, 2500, 4500, 7000, 11000, 18000];
 const $ = (id: string) => document.getElementById(id)!;
 /** Swatch colours of the garage items. */
 const SWATCH: Record<Slot, string[]> = {
-  bike: ['#c8502c', '#1f9aa8', '#e8c820', '#7fae8e', '#e0a92e'], bar: ['#30333d', '#d23a2a', '#b9bdc8', '#e36bb0', '#ffd27a'], glove: ['#24282e', '#b3261e', '#4fb79a', '#e8e6df', '#d99a22'],
+  bike: ['#c8502c', '#1f9aa8', '#e8c820', '#7fae8e', '#e0a92e', '#c9cdd8', '#b3202a', '#e07326', '#7a2470', '#f2efe6', '#14161f'],
+  paint: ['linear-gradient(135deg,#c8502c 50%,#1f9aa8 50%)', '#c01c1c', '#2257cc', '#e36bb0', '#f2efe6', '#22242b', 'linear-gradient(#fff,#8d93a3)', 'linear-gradient(135deg,#17c0a8,#7a2ac8)', 'linear-gradient(135deg,#ffb52e,#d01a52)'],
+  wheel: ['#31343f', '#f2efe6', '#c01c1c', '#565b6b', '#e0b04a', '#d8d2c4', '#28e0ff'],
+  bar: ['#30333d', '#d23a2a', '#b9bdc8', '#e36bb0', '#ffd27a', '#2257cc', '#28e0ff', '#ffe9b8'], glove: ['#24282e', '#b3261e', '#4fb79a', '#e8e6df', '#d99a22', '#2a60cc', '#8a5a34'],
+  jacket: ['#323c48', '#e0b01e', '#4a6f9f', 'linear-gradient(90deg,#f2efe6 50%,#c01c1c 50%)', '#5a3520', 'linear-gradient(90deg,#d8437f 50%,#2b8fac 50%)'], shoe: ['#8f3a26', '#f2efe6', '#c01c1c', '#6b4526', '#f2d04a', '#7a42cc'],
 };
 
 export class Ui {
@@ -48,6 +62,8 @@ export class Ui {
   private popI = 0; private lesson = -1;
   private last = { score: -1, flow: -1, combo: -1, speed: -1, lead: -1 };
 
+  private rank(score: number) { let i = 0; while (i < RANKS.length - 1 && score >= RANKS[i + 1]) i++; return i; }
+
   language(tag: string) {
     this.t = /^(ru|uk|be|kk)/i.test(tag) ? TEXT.ru : TEXT.en;
     document.documentElement.lang = this.t === TEXT.ru ? 'ru' : 'en';
@@ -56,9 +72,17 @@ export class Ui {
     $('lm').textContent = this.t.m;
     $('b-garage').textContent = this.t.garage;
     $('g-title').textContent = this.t.garage;
-    $('g-ride').textContent = this.t.ride;
-    $('f-left').textContent = $('f-right').textContent = '';
-    this.wayKey = '';
+    $('g-ride').textContent = $('m-ride').textContent = this.t.ride;
+    $('b-menu').textContent = $('g-menu').textContent = this.t.menu;
+    $('m-garage').textContent = this.t.garage;
+    $('m-daily').textContent = this.t.daily;
+    this.t.title.forEach((x, i) => { $('m-title').children[i].textContent = x; });
+    $('p-title').textContent = this.t.pause;
+    $('p-go').textContent = this.t.go;
+    $('p-again').textContent = this.t.restart;
+    $('p-menu').textContent = this.t.menu;
+    $('b-again').textContent = this.t.restart;
+    $('b-pause').setAttribute('aria-label', this.t.pause);
   }
 
   update(score: number, flow: number, combo: number, speed: number, lead: number) {
@@ -101,10 +125,10 @@ export class Ui {
     this.pop((daily ? this.t.daily + ': ' : '') + this.t.biomes[i] + (w ? ', ' + w : ''), 'biome', this.zone);
   }
 
-  // ---- quests, forks, garage ------------------------------------------------
+  // ---- quests, garage ------------------------------------------------
 
-  private wayKey = ''; private questHide = 0;
-  private line(q: Quest, goal: number) { return `<li class="${q.done ? 'done' : ''}"><span>${this.t.quest[q.id]}</span> <b>${q.id === 'flow' ? '×' + goal : `${q.have}/${goal}`}</b></li>`; }
+  private questHide = 0;
+  private line(q: Quest, goal: number) { return `<li class="${q.done ? 'done' : ''}" style="--p:${(q.done ? 1 : q.have / goal) * 100}%"><span>${this.t.quest[q.id]}</span> <b>${q.id === 'flow' ? '×' + goal : `${q.have}/${goal}`}</b></li>`; }
   /** The list shows up at the start and whenever something is finished. */
   quests(p: Progress, hold: number) {
     $('quests').innerHTML = p.quests.map((q) => this.line(q, p.goal(q))).join('');
@@ -116,48 +140,52 @@ export class Ui {
     this.pop(`${this.t.done} +${reward}`, 'quest');
     this.quests(p, 3);
   }
-  /** Which way is which; `side` is the dangerous one, 0 hides the signs. */
-  fork(side: number) {
-    const key = String(side);
-    if (key === this.wayKey) return;
-    this.wayKey = key;
-    document.body.classList.toggle('fork', side !== 0);
-    if (!side) return;
-    for (const [id, s] of [['f-left', -1], ['f-right', 1]] as const) {
-      $(id).textContent = s === side ? this.t.danger : this.t.calm;
-      $(id).classList.toggle('risky', s === side);
-    }
-  }
 
-  garage(p: Progress, pick: (slot: Slot, i: number) => boolean) {
-    $('g-coins').textContent = `${this.t.coins}: ${p.coins}`;
-    const box = $('g-rows');
-    box.replaceChildren(...SLOTS.map((slot) => {
-      const row = document.createElement('div'), name = document.createElement('p');
-      name.textContent = `${this.t.slots[slot]}: ${this.t.items[slot][p.use[slot]]}`;
-      const line = document.createElement('div');
-      line.className = 'items';
-      PRICES.forEach((price, i) => {
-        const b = document.createElement('button'), own = p.owned.has(slot + i);
-        b.className = 'item' + (p.use[slot] === i ? ' used' : '') + (own ? '' : p.coins < price ? ' poor' : ' shop');
-        b.style.setProperty('--c', SWATCH[slot][i]);
-        b.setAttribute('aria-label', this.t.items[slot][i] + (own ? '' : `, ${price}`));
-        b.innerHTML = `<i></i><span>${own ? (p.use[slot] === i ? '✓' : '') : price}</span>`;
-        b.onclick = () => {
-          if (pick(slot, i)) this.garage(p, pick);
-          else name.textContent = `${this.t.items[slot][i]}: ${this.t.poor}`;
-        };
-        line.append(b);
-      });
-      row.append(name, line);
-      return row;
+  private tab: Slot = 'bike';
+  /** `look` turns the podium to a slot, `pick` buys or wears an item. */
+  garage(p: Progress, look: (slot: Slot) => void, pick: (slot: Slot, i: number) => boolean) {
+    $('g-coins').textContent = p.purse;
+    const slot = this.tab, names = this.t.items[slot];
+    look(slot);
+    const title = $('g-name');
+    title.textContent = names[p.use[slot]];
+    $('g-tabs').replaceChildren(...SLOTS.map((s) => {
+      const b = document.createElement('button');
+      b.textContent = this.t.slots[s];
+      b.className = s === slot ? 'on' : '';
+      b.setAttribute('aria-pressed', String(s === slot));
+      b.onclick = () => { this.tab = s; this.garage(p, look, pick); $('g-tabs').querySelector<HTMLElement>('.on')?.focus(); };
+      return b;
     }));
+    $('g-rows').replaceChildren(...PRICES[slot].map((price, i) => {
+      const b = document.createElement('button'), own = p.owned.has(slot + i);
+      b.className = 'item' + (p.use[slot] === i ? ' used' : '') + (own ? '' : !p.affords(price) ? ' poor' : ' shop');
+      b.style.setProperty('--c', SWATCH[slot][i]);
+      b.setAttribute('aria-label', names[i] + (own ? '' : `, ${price}`));
+      b.innerHTML = `<i></i><span>${own ? (p.use[slot] === i ? '✓' : '') : price}</span>`;
+      b.onclick = () => {
+        if (pick(slot, i)) { this.garage(p, look, pick); $('g-rows').querySelectorAll('button')[i].focus(); }
+        else title.textContent = `${names[i]}: ${this.t.poor}`;
+      };
+      return b;
+    }));
+    $('g-tabs').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     document.body.classList.add('garage', 'over');
     this.result.classList.remove('on');
   }
+  menu(p: Progress, sound: boolean) {
+    $('m-best').textContent = `${this.t.best}: ${p.best}`;
+    $('m-coins').textContent = p.purse;
+    $('m-rank').textContent = this.t.ranks[this.rank(p.best)];
+    $('m-quests').innerHTML = p.quests.map((q) => this.line(q, p.goal(q))).join('');
+    this.sound(sound);
+    document.body.classList.add('menu', 'over');
+  }
+  sound(on: boolean) { $('m-sound').textContent = $('p-sound').textContent = this.t.sound[on ? 1 : 0]; }
   closeGarage() { document.body.classList.remove('garage', 'over'); }
   mega() { this.pop(this.t.mega + '!', 'flip'); }
   crash() { this.pop(this.t.crash, 'crash'); }
+  pause(on: boolean) { document.body.classList.toggle('halt', on); }
 
   /** `air` is the lesson to show in a jump: 0 hold, 1 tap, 2 swipe, -1 none. */
   hints(drag: boolean, air: number) {
@@ -169,10 +197,18 @@ export class Ui {
     this.hintText.textContent = this.t.air[air];
   }
 
-  showResult(score: number, p: Progress, meters: number, stunts: number, record: boolean, daily: boolean) {
+  showResult(score: number, p: Progress, meters: number, stunts: number, record: boolean, daily: boolean, calm: boolean) {
     const t = this.t;
+    const rank = this.rank(score), from = performance.now();
     $('r-title').textContent = t.night;
-    $('r-score').textContent = String(score);
+    $('r-rank').textContent = t.ranks[rank];
+    $('r-next').textContent = rank < RANKS.length - 1 ? `${t.next} «${t.ranks[rank + 1]}»: ${RANKS[rank + 1] - score}` : '';
+    // The score runs up, unless motion is reduced or another run has begun.
+    const count = (now: number) => {
+      const k = calm ? 1 : Math.min(1, Math.max(0, (now - from) / 700));
+      $('r-score').textContent = String(Math.round(score * (1 - (1 - k) ** 3)));
+      if (k < 1 && this.result.classList.contains('on')) requestAnimationFrame(count);
+    };
     $('r-best').textContent = (record ? t.record : `${t.best} ${p.best}`) + (daily ? ` · ${t.today} ${p.dayBest}` : '');
     $('r-best').classList.toggle('record', record);
     $('r-m').textContent = String(meters);
@@ -180,17 +216,16 @@ export class Ui {
     $('r-f').textContent = String(stunts);
     $('r-fl').textContent = t.stunts;
     $('r-c').textContent = '+' + p.earned;
-    $('r-cl').textContent = `${t.coins}: ${p.coins}`;
+    $('r-cl').textContent = `${t.coins}: ${p.purse}`;
     $('r-quests').innerHTML = p.quests.map((q) => this.line(q, p.goal(q))).join('');
     $('b-daily').textContent = daily ? t.random : t.daily;
-    $('r-again').textContent = t.again;
     this.result.classList.add('on');
+    count(from);
     document.body.classList.add('over');
   }
   hideResult() {
     this.result.classList.remove('on');
-    document.body.classList.remove('over', 'garage');
-    this.fork(0);
+    document.body.classList.remove('over', 'garage', 'menu', 'halt');
     this.pops.forEach((p) => (p.className = 'pop'));
     this.zone.className = 'pop';
   }

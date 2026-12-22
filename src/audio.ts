@@ -1,7 +1,7 @@
 import { CFG } from './config';
 import { RATE, RECIPES, renderJob, type Recipe } from './foley';
 import { clamp } from './rng';
-import { BARSPIN, CLAP, SUPERMAN } from './tricks';
+import { BARSPIN, BIKEFLIP, CLAP, CRANKFLIP, RUN, SUPERMAN, TAILWHIP, XUP } from './tricks';
 
 // Bass note, then four voices. Eight bars, so the loop takes about 40 seconds to come round.
 const CHORDS = [[45, 57, 60, 64, 67], [41, 57, 60, 64, 69], [48, 55, 60, 64, 67], [43, 55, 59, 62, 69], [50, 57, 60, 65, 69], [45, 57, 60, 64, 71], [41, 57, 60, 65, 67], [43, 55, 60, 62, 67]];
@@ -14,7 +14,7 @@ const EIGHTH = 60 / 92 / 2;
 
 export interface Scene {
   speed: number; airborne: boolean; flow: number; lead: number;
-  /** Biome weights: forest, canyon, snow, autumn, volcano. */
+  /** Biome weights: forest, canyon, snow, autumn, volcano, sakura, tropics. */
   weights: number[];
   /** 1 boards, 2 vault. */
   place: number;
@@ -175,6 +175,7 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(this.allowed && !this.muted ? 0.8 : 0, this.ctx.currentTime, 0.03);
   }
   setAllowed(v: boolean) { this.allowed = v; this.applyVolume(); }
+  get on() { return !this.muted; }
   toggleMute() { this.muted = !this.muted; this.applyVolume(); }
   pause(v: boolean) {
     this.paused = v;
@@ -204,7 +205,7 @@ export class Sound {
     // Tyres on whatever is under them, brighter while carving.
     const touch = air || s.down ? 0 : 1, carve = clamp(s.skid / 9, 0, 1), wood = s.place === 1 || s.ramp ? 1 : 0;
     SURFACES.forEach((k, i) => {
-      set(L[k], touch * (1 - wood) * w[i] * (0.14 + v * 0.38 + carve * 0.22), 0.05);
+      set(L[k], touch * (1 - wood) * (w[i] + (i === 0 || i === 3 ? w[5] * 0.5 : i === 1 ? w[6] : 0)) * (0.14 + v * 0.38 + carve * 0.22), 0.05);
       L[k].filter.frequency.setTargetAtTime(2600 + v * 9500 + carve * 3000, t, 0.1);
       rate(L[k], 0.75 + v * 0.4);
     });
@@ -233,7 +234,7 @@ export class Sound {
     this.wet(this.cave, cave ? 0.5 : 0, t);
     if (t > this.nextBird) {
       this.nextBird = t + 4 + Math.random() * 7;
-      if (Math.random() < w[0] + w[3] * 0.6 - s.rain && !cave && !this.over) this.bird(t);
+      if (Math.random() < w[0] + w[3] * 0.6 + w[5] + w[6] - s.rain && !cave && !this.over) this.bird(t);
     }
 
     const fear = clamp(1 - s.lead / CFG.sunset.danger, 0, 1);
@@ -414,7 +415,15 @@ export class Sound {
     if (t < 0) return;
     this.play('cloth', 0.45, id === SUPERMAN ? 0.75 : 1 + Math.random() * 0.25);
     this.hiss(t, 260, 0.6, 0.4, this.sfx, -0.3, 520, 0.25, 0.3);
-    if (id === BARSPIN) { this.play('knock', 0.3, 1.5, 0, this.sfx, t + 0.5); }
+    if (id === BARSPIN || id === XUP) this.play('knock', 0.3, 1.5, 0, this.sfx, t + 0.5);
+    // The bike whirls round, then hits the palms and the soles.
+    if (id === TAILWHIP || id === BIKEFLIP) {
+      this.hiss(t + 0.1, 380, 0.5, 0.45, this.sfx, 0.3, 900, 0.22, -0.3);
+      this.play('knock', 0.4, 1.1, -0.1, this.sfx, t + 0.62);
+      this.play('knock', 0.32, 1.35, 0.1, this.sfx, t + 0.68);
+    }
+    if (id === CRANKFLIP) for (let i = 0; i < 9; i++) this.play('knock', 0.1, 2.4 + i * 0.05, 0.1, this.sfx, t + 0.12 + i * 0.045);
+    if (id === RUN) for (let i = 0; i < 6; i++) this.play('cloth', 0.22, 1.3 + (i % 2) * 0.2, i % 2 ? 0.2 : -0.2, this.sfx, t + 0.06 + i * 0.11);
     if (id === CLAP) for (const d of [0.155, 0.295, 0.435]) this.hiss(t + d, 850, 0.07, 0.7, this.sfx, 0, 600);
   }
   private chain = 0; private lastOrb = -9;

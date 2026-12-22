@@ -3,7 +3,7 @@ import { rampProfile } from './models';
 import { clamp } from './rng';
 import type { Input } from './input';
 import type { Near, Track } from './track';
-import { BACK, BACKSLAM, BELLY, Deck, FRONT, OVER, POSES, ROLL, SLIDE, SPIN, TUMBLE, WHIRL, type Fall, type Landed } from './tricks';
+import { BACK, BACKSLAM, BELLY, Deck, DOUBLES, FRONT, OVER, POSES, ROLL, SLIDE, SPIN, TUMBLE, WHIRL, type Fall, type Landed } from './tricks';
 
 export interface PlayerEvents {
   jump(mega: boolean): void;
@@ -26,7 +26,7 @@ export class Player {
   boostHold = 0; boostLeft = 0;
   flow = 1; combo = 0; flowTimer = 0;
   /** Current turn: trick id, side and how far the pose has got (0..1). */
-  turn = BACK; turnSide = 1; pose = -1; poseT = 0;
+  turn = BACK; turnSide = 1; pose = -1; poseT = 0; poseSide = 1; poseTurns = 1;
   tricks = 0; stunts = 0; orbs = 0; time = 0;
   frozen = false;
   /** Tyre grip, lower on wet ground. */
@@ -192,7 +192,7 @@ export class Player {
     }
     this.bank();
     const late = this.pose >= 0 && this.poseT < K.poseDone;
-    if (this.pose >= 0 && !late) this.done.push({ id: this.pose, n: 1 });
+    if (this.pose >= 0 && !late) this.posed();
     this.pose = -1;
     this.rot = this.prevRot = 0;
     const clean = dev <= F.cleanDeg && !late;
@@ -236,13 +236,24 @@ export class Player {
     this.ev.trick(this.turn);
   }
 
+  /** Time left in the air. */
+  private get left() { const g = CFG.jump.gravity; return (this.vy + Math.sqrt(Math.max(0, this.vy * this.vy + 2 * g * this.y))) / g; }
+
+  private posed() {
+    const same = this.done.find((d) => d.id === this.pose);
+    if (same) same.n += this.poseTurns; else this.done.push({ id: this.pose, n: this.poseTurns });
+  }
+
   private updatePose(dt: number) {
-    if (this.pose >= 0 && (this.poseT += dt / K.poseTime) >= 1) {
-      this.done.push({ id: this.pose, n: 1 });
+    if (this.pose >= 0 && (this.poseT += dt / (K.time[this.pose] * (this.poseTurns > 1 ? K.double : 1))) >= 1) {
+      this.posed();
       this.pose = -1;
     }
     if (!this.input.takeTap() || this.frozen || this.pose >= 0) return;
-    this.pose = this.poses.draw();
+    const left = this.left;
+    this.pose = this.poses.draw((id) => K.time[id] * (K.poseDone + 0.05) < left);
+    this.poseTurns = DOUBLES.has(this.pose) && K.time[this.pose] * K.double < left ? 2 : 1;
+    this.poseSide = Math.random() < 0.5 ? -1 : 1;
     this.poseT = 0;
     this.ev.trick(this.pose);
   }

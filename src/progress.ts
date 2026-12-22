@@ -9,10 +9,13 @@ export const QUESTS = {
 export type QuestId = keyof typeof QUESTS;
 export interface Quest { id: QuestId; level: number; have: number; done: boolean }
 
-export type Slot = 'bike' | 'bar' | 'glove';
-export const SLOTS: Slot[] = ['bike', 'bar', 'glove'];
-/** Prices by position; the first item of every slot is free. */
-export const PRICES = [0, 150, 250, 400, 700];
+export type Slot = 'bike' | 'paint' | 'wheel' | 'bar' | 'glove' | 'jacket' | 'shoe';
+/** Prices by position; the first item of every slot is free. Saves keep positions, so new items go to the end. */
+export const PRICES: Record<Slot, number[]> = {
+  bike: [0, 150, 250, 400, 700, 500, 900, 800, 1000, 1400, 1800], paint: [0, 100, 100, 150, 150, 250, 400, 600, 600], wheel: [0, 120, 180, 300, 400, 350, 900],
+  bar: [0, 150, 250, 400, 700, 200, 600, 450], glove: [0, 150, 250, 400, 700, 200, 300], jacket: [0, 150, 200, 250, 350, 500], shoe: [0, 100, 200, 250, 300, 500],
+};
+export const SLOTS = Object.keys(PRICES) as Slot[];
 
 const IDS = Object.keys(QUESTS) as QuestId[];
 const whole = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
@@ -21,8 +24,8 @@ export const today = () => { const d = new Date(); return d.getUTCFullYear() * 1
 /** Everything that outlives a run: record, coins, quests, garage. */
 export class Progress {
   best = 0; coins = 0; finished = 0;
-  owned = new Set<string>(['bike0', 'bar0', 'glove0']);
-  use: Record<Slot, number> = { bike: 0, bar: 0, glove: 0 };
+  owned = new Set<string>(SLOTS.map((s) => s + 0));
+  use = Object.fromEntries(SLOTS.map((s) => [s, 0])) as Record<Slot, number>;
   day = 0; dayBest = 0;
   quests: Quest[] = [];
   /** Coins earned in the current run. */
@@ -71,12 +74,19 @@ export class Progress {
     return record;
   }
 
+  /** Development helper: raise the balance to at least `n`. */
+  topUp(n: number) { this.coins = Math.max(this.coins, whole(n)); void this.save(); }
+
+  /** Balance as shown to the player. */
+  get purse() { return CFG.coins.endless ? '∞' : String(this.coins); }
+  affords(price: number) { return CFG.coins.endless || this.coins >= price; }
+
   /** Put an item on, buying it first when needed; false when there are not enough coins. */
   pick(slot: Slot, i: number) {
     const id = slot + i;
     if (!this.owned.has(id)) {
-      if (this.coins < PRICES[i]) return false;
-      this.coins -= PRICES[i];
+      if (!this.affords(PRICES[slot][i])) return false;
+      if (!CFG.coins.endless) this.coins -= PRICES[slot][i];
       this.owned.add(id);
     }
     this.use[slot] = i;
@@ -95,7 +105,7 @@ export class Progress {
     this.best = Math.max(this.best, whole(d.best));
     this.coins += whole(d.coins);
     this.finished += whole(d.finished);
-    if (Array.isArray(d.owned)) for (const slot of SLOTS) PRICES.forEach((_, i) => { if ((d.owned as unknown[]).includes(slot + i)) this.owned.add(slot + i); });
+    if (Array.isArray(d.owned)) for (const slot of SLOTS) PRICES[slot].forEach((_, i) => { if ((d.owned as unknown[]).includes(slot + i)) this.owned.add(slot + i); });
     const use = (d.use ?? {}) as Record<string, unknown>;
     for (const slot of SLOTS) { const i = whole(use[slot]); if (this.owned.has(slot + i)) this.use[slot] = i; }
     if (whole(d.day) === today()) { this.day = today(); this.dayBest = Math.max(this.dayBest, whole(d.dayBest)); }

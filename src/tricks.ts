@@ -1,6 +1,9 @@
-/** Trick ids: 0..3 turn the whole bike while held, 4..8 are quick poses on a tap. */
+/** Trick ids: 0..3 turn the whole bike while held, the rest are poses on a tap (see moves.ts). */
 export const BACK = 0, FRONT = 1, SPIN = 2, ROLL = 3, NOHAND = 4, CLAP = 5, BARSPIN = 6, TABLE = 7, SUPERMAN = 8;
-export const POSES = [NOHAND, CLAP, BARSPIN, TABLE, SUPERMAN];
+export const XUP = 9, TAILWHIP = 10, CRANKFLIP = 11, NOFOOT = 12, RUN = 13, CANCAN = 14, BIKEFLIP = 15, SEATGRAB = 16;
+export const POSES = [NOHAND, CLAP, BARSPIN, TABLE, SUPERMAN, XUP, TAILWHIP, CRANKFLIP, NOFOOT, RUN, CANCAN, BIKEFLIP, SEATGRAB];
+/** These go round twice when the jump is high enough. */
+export const DOUBLES = new Set([BARSPIN, TAILWHIP, CRANKFLIP, BIKEFLIP]);
 
 export interface Landed { id: number; n: number }
 
@@ -9,11 +12,12 @@ export class Deck {
   private left: number[] = [];
   private last = -1;
   constructor(private all: number[]) {}
-  draw(): number {
-    if (!this.left.length) this.left = [...this.all];
-    let i = Math.floor(Math.random() * this.left.length);
-    if (this.left[i] === this.last) i = (i + 1) % this.left.length;
-    if (this.left[i] === this.last) { this.left = [...this.all]; return this.draw(); }
+  /** `fits` leaves out what there is no time for; something is always dealt. */
+  draw(fits: (id: number) => boolean = () => true): number {
+    const pick = () => this.left.map((_, i) => i).filter((i) => this.left[i] !== this.last && fits(this.left[i]));
+    let can = pick();
+    if (!can.length) { this.left = [...this.all]; can = pick(); }
+    const i = can.length ? can[Math.floor(Math.random() * can.length)] : 0;
     return (this.last = this.left.splice(i, 1)[0]);
   }
   reset() { this.left = []; this.last = -1; }
