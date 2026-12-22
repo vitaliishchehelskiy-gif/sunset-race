@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { arm, BARS, between, BIKES, box, CRANK, crank, fork, frame, FRONT_HUB, GLOVES, guard, JACKETS, LEG, PAINT, PAINTS, PEDAL, pedal, REAR_HUB, shin, shoe, SHOES, thigh, tube, upperArm, V, wheel, WHEELS, type Built, type Geo, type Part, type Skin } from './bikes';
+import { arm, BARS, between, BIKES, box, CRANK, FRONT_HUB, GLOVES, JACKETS, LEG, PAINT, PAINTS, PEDAL, REAR_HUB, shin, shoe, SHOES, thigh, upperArm, V, WHEELS, type Geo, type Part, type Skin } from './bikes';
+import { BLACK, crank, DARK, fork, frame, guard, pedal, STEEL, wheel, type Built } from './frames';
 import { merge, paint } from './models';
 import { pose as strike, still } from './moves';
 import type { Slot } from './progress';
 import { clamp, lerp, smooth } from './rng';
 import { patch, worldMaterial } from './shading';
+import { can, cut, join, mold, rod, spin, tube } from './solid';
 import { BELLY } from './tricks';
 
 export const FP_LAYER = 1;
@@ -42,13 +44,14 @@ export class Cockpit {
   private drop = -0.42;
   private half = 1;
   private slope = 1;
+  private lacquer: THREE.MeshPhysicalMaterial;
   private metal: THREE.MeshStandardMaterial;
   private rubber: THREE.MeshStandardMaterial;
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) });
   private screen: CanvasRenderingContext2D;
   private screenTex: THREE.CanvasTexture;
   private shown = '';
-  private dyed: { mesh: THREE.Mesh; base: Float32Array }[] = [];
+  private dyed: { mesh: THREE.Mesh; base: Float32Array; part: Uint8Array }[] = [];
   private extras: Record<'fender' | 'basket' | 'cross' | 'horns' | 'tassels' | 'lights' | 'high' | 'neon' | 'rally', THREE.Object3D>;
   private env = 1;
   /** Garage: the part on show, or null on the road. */
@@ -56,37 +59,48 @@ export class Cockpit {
   private showT = 0;
 
   constructor() {
-    const std = (roughness: number, metalness: number) =>
-      patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, side: THREE.DoubleSide }), 'plain');
-    const metal = (this.metal = std(0.3, 0.85)), rubber = (this.rubber = std(0.62, 0));
+    const std = (roughness: number, metalness: number) => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness }), 'plain');
+    // Colour coat under clear lacquer, bare metal, and rubber with leather.
+    const lacquer = (this.lacquer = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.6, clearcoat: 1, clearcoatRoughness: 0.07 }), 'plain'));
+    const metal = (this.metal = std(0.3, 1)), rubber = (this.rubber = std(0.72, 0));
     const cloth = worldMaterial('rock');
 
-    const M: Geo[] = [
-      tube([V(-0.4, 0.025, 0.05), V(-0.2, 0.02, 0.01), V(-0.07, 0, 0), V(0.07, 0, 0), V(0.2, 0.02, 0.01), V(0.4, 0.025, 0.05)], 0.0155, '#30333d', 48),
-      box(0.062, 0.05, 0.1, 0, -0.004, 0.02, '#c8502c', 0, 0, 0.014),
-      box(0.05, 0.02, 0.05, 0, 0.022, 0.0, '#3a3d48'),
-      between(V(0, 0.022, 0.06), V(0, 0.034, 0.06), 0.021, 0.019, '#54586a'),
-      between(V(0, -0.02, 0.055), V(0, -0.2, -0.05), 0.027, 0.034, '#c8502c'),
-    ];
-    const B: Geo[] = [
-      tube([V(-0.17, 0.02, -0.02), V(-0.13, 0.035, -0.1), V(-0.05, -0.06, -0.13), V(0.02, -0.22, -0.09)], 0.0042, '#0e0f14'),
-      tube([V(0.17, 0.02, -0.02), V(0.12, 0.045, -0.11), V(0.04, -0.05, -0.14), V(-0.02, -0.22, -0.09)], 0.0042, '#0e0f14'),
-      tube([V(0.15, 0.015, -0.02), V(0.1, 0.02, -0.12), V(0.03, -0.1, -0.12), V(0.02, -0.24, -0.02)], 0.0038, '#0e0f14'),
-    ];
-    // Headlamp, seen from behind.
-    B.push(between(V(0.115, 0.055, -0.03), V(0.115, 0.05, -0.1), 0.017, 0.025, '#1a1b21'), box(0.012, 0.03, 0.02, 0.115, 0.032, -0.012, '#1a1b21', 0, 0, 0.004));
+    // Tapered bar, forged stem, headset stack, lock-on grips, brakes and cables.
+    const P: Geo[] = [], M: Geo[] = [], B: Geo[] = [], axis = V(0, 0.8638, 0.5039), O = V(0, 0, 0), side = V(1, 0, 0);
+    M.push(
+      tube([V(-0.418, 0.0262, 0.0535), V(-0.255, 0.022, 0.024), V(-0.165, 0.0165, 0.0065), V(-0.08, 0.0012, 0.0004), V(0, 0, 0), V(0.08, 0.0012, 0.0004), V(0.165, 0.0165, 0.0065), V(0.255, 0.022, 0.024), V(0.418, 0.0262, 0.0535)], [0.0112, 0.0112, 0.0128, 0.0157, 0.0157, 0.0157, 0.0128, 0.0112, 0.0112], '#30333d', 72, 20),
+      spin([[0, -0.034], [0.0225, -0.034], [0.0225, -0.0245], [0, -0.0245]], V(0, 0, 0.0665), axis, DARK, 32),
+      spin([[0, 0.0235], [0.0215, 0.0235], [0.0215, 0.0265], [0.018, 0.0295], [0.0065, 0.0295], [0.006, 0.0275], [0, 0.0275]], V(0, 0, 0.0665), axis, DARK, 32),
+    );
+    const clamp = join(0.016, can([-0.0265, 0, 0], [0.0265, 0, 0], 0.0235), can([0, -0.0195, 0.0551], [0, 0.0195, 0.0779], 0.0218), rod([-0.012, 0, 0.012], [-0.009, 0, 0.056], 0.0135), rod([0.012, 0, 0.012], [0.009, 0, 0.056], 0.0135));
+    P.push(mold(cut(0.002, clamp, (_x, _y, z) => Math.abs(z + 0.0062) - 0.0008), [-0.045, -0.045, -0.04], [0.045, 0.045, 0.115], 0.0043, '#c8502c'));
     for (const s of [-1, 1]) {
-      // Grip with end cap, brake clamp and lever.
-      B.push(between(V(s * 0.255, 0.022, 0.024), V(s * 0.41, 0.026, 0.052), 0.0205, 0.0205, '#17181d'));
-      for (let i = 0; i < 9; i++) B.push(between(V(s * (0.262 + i * 0.016), 0.022 + i * 0.0004, 0.0255 + i * 0.0029), V(s * (0.268 + i * 0.016), 0.0222 + i * 0.0004, 0.0266 + i * 0.0029), 0.0225, 0.0225, '#101116'));
+      for (const y of [-0.0155, 0.0155]) M.push(spin([[0, 0.002], [0.002, 0.002], [0.0024, 0.0045], [0.0042, 0.0045], [0.0044, 0], [0, 0]], V(s * 0.0185, y, -0.0172), V(0, 0, -1), STEEL, 12, 0.0005));
+      const g0 = V(s * 0.257, 0.022, 0.0244), g1 = V(s * 0.41, 0.026, 0.0522), dir = g1.clone().sub(g0), L = dir.length(), rib: [number, number][] = [[0.0112, 0.011], [0.0232, 0.011], [0.0232, 0.0145], [0.0195, 0.017]];
+      for (let i = 0; i < 13; i++) rib.push([0.0195, 0.0185 + i * 0.0096], [0.0211, 0.0197 + i * 0.0096], [0.0211, 0.0252 + i * 0.0096], [0.0195, 0.0264 + i * 0.0096]);
+      B.push(spin([...rib, [0.0196, L - 0.008], [0.0112, L - 0.008]], g0, dir, BLACK, 24, 0));
       M.push(
-        between(V(s * 0.408, 0.026, 0.052), V(s * 0.418, 0.026, 0.054), 0.023, 0.021, '#c8502c'),
-        between(V(s * 0.205, 0.02, 0.01), V(s * 0.232, 0.021, 0.016), 0.022, 0.022, '#3a3d48'),
-        box(0.05, 0.026, 0.045, s * 0.2, 0.008, -0.02, '#2b2d36', 0, 0, 0.01),
-        tube([V(s * 0.21, 0.004, -0.035), V(s * 0.25, 0, -0.058), V(s * 0.31, -0.004, -0.055), V(s * 0.355, -0.006, -0.04)], 0.0052, '#c9cdd8', 16),
+        spin([[0.0112, 0], [0.0205, 0], [0.0215, 0.002], [0.0215, 0.008], [0.0205, 0.0105], [0.0112, 0.0105]], g0, dir, DARK, 32),
+        spin([[0.0112, L - 0.0085], [0.0205, L - 0.0085], [0.0215, L - 0.006], [0.0215, L], [0.0195, L + 0.0035], [0.0165, L + 0.0045], [0, L + 0.0045]], g0, dir, DARK, 32),
+        // Brake: clamp, reservoir and a hooked two-finger blade.
+        spin([[0.012, 0], [0.0185, 0], [0.0195, 0.0015], [0.0195, 0.0125], [0.0185, 0.014], [0.012, 0.014]], V(s * 0.214, 0.0197, 0.0148), V(s, 0.05, 0.18), DARK, 28),
+        mold(join(0.01, rod([s * 0.178, 0.007, -0.021], [s * 0.232, 0.004, -0.03], 0.0098, 0.0112), rod([s * 0.219, 0.013, 0.004], [s * 0.219, 0.006, -0.024], 0.0085), rod([s * 0.236, 0.003, -0.034], [s * 0.232, 0.001, -0.044], 0.0085, 0.0065)), [s * 0.21 - 0.05, -0.025, -0.065], [s * 0.21 + 0.05, 0.035, 0.025], 0.0043, '#22242b'),
+        tube([V(s * 0.231, 0.001, -0.043), V(s * 0.262, 0, -0.054), V(s * 0.3, -0.0005, -0.0525), V(s * 0.33, -0.001, -0.0415), V(s * 0.346, -0.001, -0.0415), V(s * 0.353, -0.001, -0.047)], [0.0062, 0.0058, 0.005, 0.0048, 0.005, 0.0055], STEEL, 28, 12),
+        paint(new THREE.SphereGeometry(0.0064, 14, 10).translate(s * 0.353, -0.001, -0.047), STEEL, 0, true),
+        spin([[0, 0], [0.0042, 0], [0.0042, 0.014], [0.003, 0.016], [0, 0.016]], V(s * 0.18, 0.0065, -0.0215), V(-s, 0.02, 0.12), STEEL, 14, 0.0005),
       );
     }
+    // Hoses leave the brakes in even curves: the left one to the fork, the others into the frame.
+    B.push(
+      tube([V(-0.17, 0.006, -0.02), V(-0.125, 0.002, -0.032), V(-0.085, -0.045, -0.068), V(-0.066, -0.14, -0.092), V(-0.056, -0.25, -0.085)], 0.0026, BLACK, 40, 8),
+      tube([V(0.17, 0.006, -0.02), V(0.115, 0.004, -0.044), V(0.052, -0.035, -0.066), V(0.033, -0.095, -0.03), V(0.022, -0.13, 0.0)], 0.0026, BLACK, 40, 8),
+      tube([V(0.245, 0.004, 0.006), V(0.17, -0.012, -0.035), V(0.075, -0.05, -0.064), V(0.036, -0.112, -0.034), V(0.022, -0.146, -0.01)], 0.0022, BLACK, 40, 8),
+      // Headlamp body and its bracket, seen from behind.
+      spin([[0, 0], [0.012, 0.001], [0.0155, 0.006], [0.016, 0.03], [0.0225, 0.05], [0.0235, 0.066], [0.021, 0.067], [0.019, 0.06], [0, 0.058]], V(0.115, 0.053, -0.02), V(0, -0.05, -1), BLACK, 30, 0.001),
+      mold(join(0.006, rod([0.115, 0.03, -0.001], [0.115, 0.046, -0.04], 0.0065), can([0.108, 0.0062, 0.0022], [0.122, 0.0092, 0.0032], 0.0185)), [0.085, -0.025, -0.065], [0.145, 0.07, 0.04], 0.0055, BLACK),
+    );
     const add = (parts: Geo[], m: THREE.Material, to: THREE.Object3D) => { const x = new THREE.Mesh(merge(parts), m); to.add(x); return x; };
+    add(P, lacquer, this.bar);
     add(M, metal, this.bar);
     add(B, rubber, this.bar);
 
@@ -99,11 +113,12 @@ export class Cockpit {
       this.arms.push({ group, upper: loose(upperArm()), grip, elbow, bone, dir: bone.clone().normalize() });
       const p = new THREE.Group();
       p.position.set(s * PEDAL.side - s * 0.055, 0, -s * PEDAL.arm);
-      add(pedal(s).metal, metal, p);
+      const { paint: deck, metal: pins } = pedal(s);
+      add(deck, lacquer, p);
+      add(pins, metal, p);
       this.crank.add(p);
       this.legs.push({ thigh: loose(thigh()), shin: loose(shin()), shoe: loose(shoe(s)), pedal: p });
     }
-    add(crank().metal, metal, this.crank);
     this.crank.position.copy(CRANK);
     this.front.position.copy(FRONT_HUB);
     this.rear.position.copy(REAR_HUB);
@@ -148,7 +163,7 @@ export class Cockpit {
     add(beams, this.glow, rally);
     add(strip, this.glow, neon);
     this.extras = {
-      fender: extra([guard(FRONT_HUB, 0.395, 0.075, -0.5, 1.25, '#c8502c')], metal), basket: extra(weave, rubber),
+      fender: extra([guard(FRONT_HUB, 0.395, 0.07, -0.25, 1.75, '#c8502c')], lacquer), basket: extra(weave, rubber),
       cross: extra([between(V(-0.16, 0.045, 0.005), V(0.16, 0.045, 0.005), 0.0085, 0.0085, '#c9cdd8'), box(0.17, 0.034, 0.034, 0, 0.047, 0.012, '#d23a2a', 0, 0, 0.014)], rubber),
       horns: extra(horn, metal), tassels: extra(tassel, rubber), lights: bulbs, neon, rally,
       high: extra([tube([V(-0.23, 0.024, 0.014), V(-0.15, 0.085, 0.004), V(0, 0.092, 0), V(0.15, 0.085, 0.004), V(0.23, 0.024, 0.014)], 0.0115, '#30333d', 40), box(0.15, 0.042, 0.042, 0, 0.092, 0.002, '#1746b0', 0, 0, 0.018)], metal),
@@ -185,7 +200,7 @@ export class Cockpit {
     glass.position.z = 0.0062;
     const shell = new THREE.ExtrudeGeometry(shape(0.115, 0.063), { depth: 0.008, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 3, curveSegments: 10 });
     mirror.add(new THREE.Mesh(paint(shell.translate(0, 0, -0.008), '#1a1b21', 0, true), rubber), glass);
-    this.bar.add(mirror, new THREE.Mesh(tube([V(-0.235, 0.02, 0.01), V(-0.25, 0.06, -0.03), V(-0.29, 0.1, -0.04)], 0.006, '#1a1b21'), metal));
+    this.bar.add(mirror, new THREE.Mesh(tube([V(-0.2, 0.019, 0.013), V(-0.212, 0.05, -0.012), V(-0.245, 0.085, -0.034), V(-0.29, 0.11, -0.041)], 0.0052, '#22242b', 24, 12), metal));
 
     this.bike.add(this.bar, this.frame);
     this.root.add(this.bike);
@@ -197,7 +212,12 @@ export class Cockpit {
   private adopt(o: THREE.Object3D) {
     o.traverse((x) => {
       const mesh = x as THREE.Mesh, c = mesh.isMesh && mesh.geometry.attributes.color;
-      if (c) this.dyed.push({ mesh, base: (c.array as Float32Array).slice() });
+      if (c) {
+        // Remember which part of the outfit every vertex belongs to; 0 keeps its own colour.
+        const base = (c.array as Float32Array).slice(), part = new Uint8Array(c.count);
+        for (let i = 0; i < c.count; i++) part[i] = DYES.findIndex(([, d]) => Math.abs(base[i * 3] - d.r) + Math.abs(base[i * 3 + 1] - d.g) + Math.abs(base[i * 3 + 2] - d.b) < 2e-4) + 1;
+        this.dyed.push({ mesh, base, part });
+      }
       x.layers.set(FP_LAYER);
       x.frustumCulled = false;
     });
@@ -208,7 +228,7 @@ export class Cockpit {
     if (!g) {
       g = new THREE.Group();
       const parts = make();
-      for (const [list, m] of [[parts.metal, this.metal], [parts.rubber, this.rubber], [parts.glow, this.glow]] as const) if (list.length) g.add(new THREE.Mesh(merge(list), m));
+      for (const [list, m] of [[parts.paint, this.lacquer], [parts.metal, this.metal], [parts.rubber, this.rubber], [parts.glow, this.glow]] as const) if (list.length) g.add(new THREE.Mesh(merge(list), m));
       this.adopt(g);
       this.made.set(key, g);
       to.add(g);
@@ -221,12 +241,20 @@ export class Cockpit {
   light(r: THREE.WebGLRenderer, sky: THREE.Object3D) {
     const gen = new THREE.PMREMGenerator(r), s = new THREE.Scene(), parent = sky.parent, at = sky.position.clone();
     sky.position.set(0, 0, 0);
-    s.add(sky);
+    // Earth and a jagged treeline below the sky, or polished parts would mirror nothing but haze.
+    const ground: Geo[] = [paint(new THREE.CircleGeometry(900, 40).rotateX(-Math.PI / 2).translate(0, -60, 0), '#5a3a26', 0, true)];
+    for (let i = 0; i < 60; i++) { const h = 95 + ((i * 37) % 11) * 9; ground.push(paint(new THREE.ConeGeometry(34, h, 5, 1).translate(0, h / 2 - 62, -520).rotateY((i / 60) * Math.PI * 2), i % 3 ? '#141d12' : '#22301a', 0, true)); }
+    const earth = new THREE.Mesh(merge(ground), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    s.add(sky, earth);
     const env = gen.fromScene(s, 0, 1, 2000).texture;
     parent?.add(sky);
     sky.position.copy(at);
     gen.dispose();
-    for (const m of [this.metal, this.rubber]) { m.envMap = env; m.envMapIntensity = m === this.metal ? 0.9 : 0.35; m.needsUpdate = true; }
+    earth.geometry.dispose();
+    earth.material.dispose();
+    for (const m of [this.lacquer, this.metal, this.rubber]) { m.envMap = env; m.needsUpdate = true; }
+    this.env = -1;
+    this.dim(1);
   }
 
   /** Put on the chosen garage items: shapes first, then colours. */
@@ -235,26 +263,27 @@ export class Cockpit {
     for (const g of this.worn) g.visible = false;
     this.worn.length = 0;
     this.wear('frame' + b.kind, this.frame, () => frame(b.kind));
-    this.wear('fork' + b.legs, this.bar, () => fork(b.legs));
-    this.wear('front' + w.style + fat, this.front, () => wheel(w.style, fat));
-    this.wear('rear' + w.style + fat, this.rear, () => wheel(w.style, fat));
+    this.wear('fork' + b.legs + fat, this.bar, () => fork(b.legs, fat));
+    this.wear('crank' + fat, this.crank, () => crank(fat));
+    this.wear('front' + w.style + b.tread, this.front, () => wheel(w.style, b.tread, false));
+    this.wear('rear' + w.style + b.tread, this.rear, () => wheel(w.style, b.tread, true));
     const skin: Skin = { ...b, ...w, ...(w.tyre ? {} : b.tyre && { tyre: b.tyre }), ...BARS[bar], ...GLOVES[use.glove], ...JACKETS[use.jacket], ...SHOES[use.shoe], ...coat };
+    // A rigid fork is painted together with the frame.
+    if (b.legs === 'rigid' && coat.frame) skin.fork = coat.frame;
     skin.sleeve2 = JACKETS[use.jacket].sleeve2 ?? skin.sleeve ?? PAINT.sleeve[0];
-    const map: [THREE.Color, THREE.Color, boolean][] = [], fade = new THREE.Color(coat.fade ?? '#000');
-    for (const k of Object.keys(PAINT) as Part[]) if (skin[k]) for (const c of PAINT[k]) map.push([new THREE.Color(c), new THREE.Color(skin[k]), k === 'frame' && !!coat.fade]);
-    const mix = new THREE.Color();
-    for (const { mesh, base } of this.dyed) {
+    const to = DYES.map(([k]) => (skin[k] ? new THREE.Color(skin[k]) : null)), fade = coat.fade ? new THREE.Color(coat.fade) : null, mix = new THREE.Color();
+    for (const { mesh, base, part } of this.dyed) {
       const a = mesh.geometry.attributes.color, p = mesh.geometry.attributes.position, d = a.array as Float32Array;
       d.set(base);
-      for (let i = 0; i < d.length; i += 3) for (const [from, to, two] of map) {
-        if (Math.abs(base[i] - from.r) + Math.abs(base[i + 1] - from.g) + Math.abs(base[i + 2] - from.b) < 0.004) {
-          (two ? mix.copy(to).lerp(fade, smooth(-0.05, 0.75, p.getZ(i / 3))) : to).toArray(d, i);
-          break;
-        }
+      for (let i = 0; i < part.length; i++) {
+        const c = part[i] && to[part[i] - 1];
+        if (c) (fade && DYES[part[i] - 1][0] === 'frame' ? mix.copy(c).lerp(fade, smooth(-0.05, 0.75, p.getZ(i))) : c).toArray(d, i * 3);
       }
       a.needsUpdate = true;
     }
-    this.metal.roughness = coat.gloss ?? b.gloss ?? 0.3;
+    // Matt paint has no lacquer, polished metal reflects like a mirror.
+    const L = this.lacquer, gloss = (use.paint ? coat.gloss : b.gloss) ?? 0.4, bare = (use.paint ? coat.metal : b.metal) ?? (gloss > 0.6 ? 0.2 : 0.6);
+    L.roughness = gloss; L.metalness = bare; L.clearcoat = gloss > 0.6 ? 0 : 1;
     const E = this.extras;
     E.fender.visible = b.hang === 'fender'; E.basket.visible = b.hang === 'basket';
     E.cross.visible = bar === 1; E.horns.visible = bar === 2; E.tassels.visible = bar === 3; E.lights.visible = bar === 4;
@@ -265,7 +294,8 @@ export class Cockpit {
   dim(k: number) {
     if (Math.abs(k - this.env) < 0.01) return;
     this.env = k;
-    this.metal.envMapIntensity = 0.9 * k;
+    this.lacquer.envMapIntensity = 0.75 * k;
+    this.metal.envMapIntensity = 1.15 * k;
     this.rubber.envMapIntensity = 0.35 * k;
   }
 
@@ -408,5 +438,7 @@ export class Cockpit {
     r.position.set(beside ? -dist * this.half * 0.5 : 0, beside ? 0 : dist * this.slope * 0.3, -dist).sub(this.mid);
   }
 }
+/** Base colours that skins may replace, with the part of the outfit they mark. */
+const DYES = (Object.keys(PAINT) as Part[]).flatMap((k) => PAINT[k].map((c) => [k, new THREE.Color(c)] as const));
 const IDENT = new THREE.Quaternion(), UP = V(0, 1, 0), AXIS_X = V(1, 0, 0), AXIS_Z = V(0, 0, 1);
 const AX = new THREE.Vector3(), AY = new THREE.Vector3(), AZ = new THREE.Vector3(), BASIS = new THREE.Matrix4();

@@ -12,8 +12,9 @@ export function paint(src: Geo, color: string, vary = 0.08, smooth = false, cell
   if (!smooth) g.computeVertexNormals();
   const n = g.attributes.position.count;
   const c = new Float32Array(n * 3), uv = new Float32Array(n * 2), old = g.attributes.uv, [x, y, w, h] = CELLS[cell];
+  const base = new THREE.Color(color);
   for (let i = 0; i < n; i += 3) {
-    tmp.set(color).multiplyScalar(1 + (hash2(i, n) - 0.5) * 2 * vary);
+    tmp.copy(base).multiplyScalar(1 + (hash2(i, n) - 0.5) * 2 * vary);
     for (let k = 0; k < 3; k++) {
       const j = i + k;
       tmp.toArray(c, j * 3);
@@ -27,7 +28,21 @@ export function paint(src: Geo, color: string, vary = 0.08, smooth = false, cell
   return g;
 }
 
-export const merge = (parts: Geo[]) => mergeGeometries(parts, false)!;
+/** One even colour on a shape with ready normals; keeps shared vertices, so the GPU has far less to do than after paint(). */
+export function coat(g: Geo, color: string): Geo {
+  const n = g.attributes.position.count, c = new Float32Array(n * 3), uv = new Float32Array(n * 2), [x, y, w, h] = CELLS.white;
+  tmp.set(color);
+  for (let i = 0; i < n; i++) { tmp.toArray(c, i * 3); uv[i * 2] = (x + w / 2) / ATLAS; uv[i * 2 + 1] = 1 - (y + h / 2) / ATLAS; }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
+}
+
+/** Join shapes; when some of them share vertices, the others get a plain index. */
+export const merge = (parts: Geo[]) => {
+  if (parts.some((g) => g.index)) for (const g of parts) if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
+  return mergeGeometries(parts, false)!;
+};
 
 const n3 = (x: number, y: number, z: number) => (noise2(x + 31, y) + noise2(y + 57, z) + noise2(z + 83, x)) / 1.8;
 

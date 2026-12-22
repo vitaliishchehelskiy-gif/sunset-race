@@ -10,12 +10,14 @@ export class Post {
   private c!: THREE.WebGLRenderTarget; private d!: THREE.WebGLRenderTarget;
   private rays!: THREE.WebGLRenderTarget;
   private ao!: THREE.WebGLRenderTarget;
+  private aoRaw!: THREE.WebGLRenderTarget;
   private depth = { value: null as THREE.Texture | null };
   private aoT = { value: null as THREE.Texture | null };
   private aoOn = { value: 0 };
   private lens = { value: new THREE.Vector4(1, 1, 0.08, 1700) };
   private aspect = { value: 1 };
   private occlude: THREE.ShaderMaterial;
+  private even: THREE.ShaderMaterial;
   /** Soft contact shadows in corners and under things. */
   corners = true;
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -76,6 +78,9 @@ export class Post {
         float ao = clamp(1. - occ / 7. * 2.1, 0., 1.);
         gl_FragColor = vec4(mix(ao, 1., smoothstep(25., 90., d)));
       }`);
+    // The sample pattern repeats every 4 pixels, so a 4x4 box removes its grain completely.
+    this.even = mat({ t: this.tex }, `uniform sampler2D t; void main(){ vec2 e = 1. / vec2(textureSize(t, 0));
+      gl_FragColor = (texture2D(t, vUv - e * .5) + texture2D(t, vUv + e * 1.5) + texture2D(t, vUv + e * vec2(-.5, 1.5)) + texture2D(t, vUv + e * vec2(1.5, -.5))) * .25; }`);
     this.out = mat({
       ao: this.aoT, aoOn: this.aoOn, aspect: this.aspect, sun: this.sunUv,
       t: this.tex, ba: this.bloomA, bb: this.bloomB, ry: this.raysT, sunOn: this.sunOn, speed: this.speed, fx: this.fxOn, time: U.uTime, night: U.uNight, drops: this.drops,
@@ -103,10 +108,8 @@ export class Post {
         float k = speed * smoothstep(.22, .75, r) * smoothstep(.22, .45, vUv.y) * .05;
         if (k > .0005) { for (int i = 1; i < 7; i++) c += texture2D(t, vUv - q * k * float(i) / 3.).rgb; c /= 7.; }
         if (aoOn > .5) {
-          vec2 e = .5 / vec2(textureSize(ao, 0));
-          float s = texture2D(ao, vUv + e * vec2(-2., -2.)).r + texture2D(ao, vUv + e * vec2(2., -2.)).r + texture2D(ao, vUv + e * vec2(-2., 2.)).r + texture2D(ao, vUv + e * 2.).r;
+          float o = texture2D(ao, vUv).r, b = dot(c, vec3(.33));
           // Bright, sunlit surfaces keep their light.
-          float o = s * .25, b = dot(c, vec3(.33));
           c *= mix(vec3(o) + (1. - o) * vec3(.10, .07, .06), vec3(1.), smoothstep(1.2, 3.5, b) * .8);
         }
         if (fx > .5 && sunOn > 0.) {
@@ -128,16 +131,17 @@ export class Post {
         c = mix(vec3(l), c, .98);
         c = mix(c, c * vec3(.94, .98, 1.1), (1. - smoothstep(0., .4, l)) * .5);
         c *= 1. - .3 * smoothstep(.35, .85, r);
-        c += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 61., vec2(12.99, 78.23))) * 43758.5) - .5) * .012;
         gl_FragColor = vec4(max(c, 0.), 1.);
         #include <colorspace_fragment>
+        // Film grain after gamma, or it turns into coarse noise on dark surfaces.
+        gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy + fract(time) * 61., vec2(12.99, 78.23))) * 43758.5) - .5) * .01;
       }`);
     this.world.add(this.quad);
     this.quad.frustumCulled = false;
   }
 
   resize(w: number, h: number, samples: number) {
-    for (const t of [this.scene, this.a, this.b, this.c, this.d, this.rays, this.ao]) t?.dispose();
+    for (const t of [this.scene, this.a, this.b, this.c, this.d, this.rays, this.ao, this.aoRaw]) t?.dispose();
     const rt = (k: number, s = 0, depth = false) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), { type: this.type, samples: s, depthBuffer: depth });
     this.scene = rt(1, samples, true);
     if (this.corners && samples) {
@@ -145,6 +149,7 @@ export class Post {
       this.depth.value = this.scene.depthTexture;
     }
     this.ao = rt(this.corners ? 0.4 : 0.01);
+    this.aoRaw = rt(this.corners ? 0.4 : 0.01);
     this.aspect.value = w / Math.max(1, h);
     this.a = rt(0.25); this.b = rt(0.25);
     this.c = rt(0.09); this.d = rt(0.09);
@@ -181,7 +186,8 @@ export class Post {
     if (this.aoOn.value) {
       const p = cam.projectionMatrix.elements;
       this.lens.value.set(1 / p[0], 1 / p[5], cam.near, cam.far);
-      this.pass(this.occlude, this.scene.texture, this.ao);
+      this.pass(this.occlude, this.scene.texture, this.aoRaw);
+      this.pass(this.even, this.aoRaw.texture, this.ao);
       this.aoT.value = this.ao.texture;
     }
     this.fxOn.value = this.effects ? 1 : 0;
