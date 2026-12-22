@@ -16,6 +16,8 @@ export const CFG = {
   crash: { controlTime: 1.5, invulnerable: 2.3, bump: 0.3 },
   flow: { max: 5, perLevel: 3, timeout: 4 },
   steer: { dragFraction: 0.4, keyRamp: 0.15, keySpeed: 11, maxLateral: 11, response: 14, airFactor: 0.65 },
+  // Touch joystick: the part of the screen it answers in, thumb travel in pixels, dead middle.
+  stick: { zoneX: 0.45, zoneY: 0.3, travel: 46, dead: 0.1 },
   bike: { halfWidth: 0.35, halfLength: 0.5 },
   track: {
     segment: 100, ahead: 5, behind: 2, width: 8, step: 2.5,

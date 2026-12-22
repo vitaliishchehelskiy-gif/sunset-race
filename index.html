@@ -54,6 +54,13 @@ body{font:700 var(--u)/1.1 Bahnschrift,"DIN Alternate","Roboto Condensed","Arial
 [data-lesson="2"] .hand{animation:drag .5s ease-in-out infinite alternate!important}
 #hint-hold .spin{transform-origin:60px 34px;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(-360deg)}}
+#stick{position:fixed;display:none;left:calc(max(1.4em,env(safe-area-inset-left)) + 84px);top:calc(100% - max(1.2em,env(safe-area-inset-bottom)) - 78px);width:132px;height:132px;margin:-66px;border-radius:50%;pointer-events:none;background:#1b23474d;box-shadow:inset 0 0 0 2px #fff0d866;opacity:.75}
+.touch #stick{display:block}.over #stick,.menu #stick,.garage #stick,.halt #stick{display:none}
+#stick.held{opacity:1}
+#stick svg{position:absolute;inset:0;fill:none;stroke:#fff0d8b3;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+#knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:#fff0d8d9;box-shadow:0 2px 10px #1b234780}
+.touch #hint-drag{display:none}.touch #hint-drag.on~#stick:not(.held) #knob{animation:drag 1s ease-in-out infinite alternate}
+.touch #hint-hold{left:73%}
 #result{display:grid;place-content:center;justify-items:center;text-align:center;opacity:0;visibility:hidden}
 #result.on{opacity:1;visibility:visible;transition:opacity .25s}
 .card{display:grid;justify-items:center;gap:.7em;padding:1.5em 1.8em;border-radius:1.4em;background:#1b2347d6;box-shadow:0 .5em 2.5em #0b0f2488}
@@ -136,6 +143,7 @@ button:active{transform:scale(.97)}
 <div id="hud-pops" aria-live="off"><div id="pops" style="pointer-events:none"><div class="pop"></div><div class="pop"></div><div class="pop"></div><div class="pop"></div></div></div>
 <div class="hint" id="hint-drag" style="pointer-events:none"><svg viewBox="0 0 120 94"><path d="M22 18H6m0 0 8-8M6 18l8 8M98 18h16m0 0-8-8m8 8-8 8"/><path class="hand" d="M54 20a7 7 0 0 1 14 0v24l16 4q8 2 7 11l-3 17q-2 12-14 12H60q-8 0-12-7L34 60q-3-6 3-8 5-2 9 3l8 8z"/></svg></div>
 <div class="hint" id="hint-hold" style="pointer-events:none"><svg viewBox="0 0 120 94"><path class="spin" d="M88 34a28 28 0 1 0-9 20m9-20 7-9m-7 9-10-5"/><path class="hand" d="M54 30a7 7 0 0 1 14 0v20l16 4q8 2 7 11l-3 14q-2 11-14 11H60q-8 0-12-7L34 66q-3-6 3-8 5-2 9 3l8 7z"/></svg><b id="hint-text"></b></div>
+<div id="stick"><svg viewBox="0 0 132 132"><path d="m18 58-8 8 8 8M114 58l8 8-8 8"/></svg><div id="knob"></div></div>
 <div id="result"><div class="card">
   <div class="r-part"><div id="r-title"></div><div id="r-score"></div><div id="r-best"></div><div id="r-rank"></div><div id="r-next"></div></div>
   <div class="r-part">

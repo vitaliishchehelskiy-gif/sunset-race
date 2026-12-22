@@ -112,7 +112,7 @@ export class RiderCamera {
     this.cockpit.update({
       steer: this.steer, lean: this.lean, bob: this.dip * 0.22 - by * 1.6, wheel: this.wheel, crank: this.crank, tuck: this.tuck,
       pose: p.pose, poseT: p.poseT, side: p.poseSide, turns: p.poseTurns, fall: this.falling, fallT: this.fallT,
-    }, dt);
+    }, dt, -this.gaze);
     if (this.hit) this.tumble(this.hit, way);
     this.turnHead(p, turn, side, k(17));
 

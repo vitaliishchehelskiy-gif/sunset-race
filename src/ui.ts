@@ -59,6 +59,7 @@ export class Ui {
   private result = $('result');
   private hintDrag = $('hint-drag'); private hintHold = $('hint-hold');
   private hintText = $('hint-text');
+  private stickEl = $('stick'); private knob = $('knob');
   private popI = 0; private lesson = -1;
   private last = { score: -1, flow: -1, combo: -1, speed: -1, lead: -1 };
 
@@ -186,6 +187,15 @@ export class Ui {
   mega() { this.pop(this.t.mega + '!', 'flip'); }
   crash() { this.pop(this.t.crash, 'crash'); }
   pause(on: boolean) { document.body.classList.toggle('halt', on); }
+
+  /** Joystick under the thumb; it goes back to its corner when let go. */
+  stick(held: boolean, x: number, y: number, lean: number) {
+    const s = this.stickEl.style;
+    this.stickEl.classList.toggle('held', held);
+    s.left = held ? `${x}px` : '';
+    s.top = held ? `${y}px` : '';
+    this.knob.style.transform = held ? `translateX(${lean * CFG.stick.travel}px)` : '';
+  }
 
   /** `air` is the lesson to show in a jump: 0 hold, 1 tap, 2 swipe, -1 none. */
   hints(drag: boolean, air: number) {

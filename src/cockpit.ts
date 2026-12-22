@@ -326,7 +326,11 @@ export class Cockpit {
   private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private barQ = new THREE.Quaternion(); private footQ = new THREE.Quaternion();
   private e = new THREE.Euler(); private mid = new THREE.Vector3();
 
-  update(p: Pose, dt: number) {
+  /** How much the rider looks at the legs; on the road they stay below the picture. */
+  private legsUp = 0;
+
+  /** `down` is how far the head is bowed, radians. */
+  update(p: Pose, dt: number, down = 0) {
     const m = strike(p.fall < 0 && !this.show ? p.pose : -1, p.poseT, p.side, p.turns, this.half * (this.depth + 0.06) - 0.08, this.move);
     const x = p.lean * 0.05, y = this.drop + p.bob + p.tuck * 0.05, z = -this.depth + p.tuck * 0.05, bike = this.bike;
     bike.position.set(x + m.x, y + m.y, z + m.z);
@@ -372,6 +376,9 @@ export class Cockpit {
       this.stretch(a.upper, this.line.copy(a.bone).applyQuaternion(a.group.quaternion).add(hand), to.set(sx, sy, sz));
     }
 
+    const trick = p.pose >= 0 ? smooth(0, 0.12, p.poseT) * (1 - smooth(0.88, 1, p.poseT)) : 0;
+    this.legsUp = this.show || p.fall >= 0 ? 1 : Math.max(trick, smooth(0.02, 0.16, down));
+    const sink = (1 - this.legsUp) * 0.45;
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1, l = this.legs[i], g = m.feet[i];
       l.pedal.rotation.x = turn;
@@ -386,6 +393,8 @@ export class Cockpit {
       const line = this.line.copy(foot).sub(hip), d = Math.min(line.length(), LEG * 2 - 0.004);
       line.normalize();
       foot.copy(hip).addScaledVector(line, d);
+      hip.y -= sink;
+      foot.y -= sink;
       const pole = this.pole.set(s * 0.42, 0.75, -0.9);
       pole.addScaledVector(line, -pole.dot(line)).normalize();
       const knee = this.knee.copy(hip).addScaledVector(line, d / 2).addScaledVector(pole, Math.sqrt(LEG * LEG - (d * d) / 4));
@@ -415,7 +424,7 @@ export class Cockpit {
   private present(dt: number) {
     const v = this.show, body = v === 'glove' || v === 'jacket', r = this.root;
     for (const a of this.arms) a.group.visible = a.upper.visible = !v || body;
-    for (const l of this.legs) l.thigh.visible = l.shin.visible = l.shoe.visible = !v || v === 'shoe';
+    for (const l of this.legs) l.thigh.visible = l.shin.visible = l.shoe.visible = v ? v === 'shoe' : this.legsUp > 0;
     this.podium.visible = !!v && !body;
     this.frame.visible = !body;
     r.position.set(0, 0, 0);

@@ -192,6 +192,7 @@ input.onMute = () => { sound.toggleMute(); ui.sound(sound.on); };
 // Buttons do not reach the canvas, so they wake the sound themselves.
 addEventListener('click', () => sound.unlock());
 input.onPause = () => hold(!held);
+input.onStick = (on, x, y, lean) => ui.stick(on, x, y, lean);
 input.onTap = (key) => { if (held) { if (key) hold(false); } else if (menu ? key : shown && !garage && overTime > 0.9) ride(); };
 document.getElementById('b-garage')!.onclick = openGarage;
 document.getElementById('b-daily')!.onclick = () => { daily = !daily; ride(); };
@@ -304,6 +305,9 @@ function aimShadow(cam: THREE.PerspectiveCamera) {
 }
 
 const touch = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', touch);
+// Laptops with a touch screen get the joystick at the first touch.
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
 /** A first guess from the hardware; adapt() corrects it while riding. */
 function guessTier() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');

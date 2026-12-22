@@ -1,6 +1,6 @@
 import { CFG } from './config';
 
-/** One pointer drives everything; the keyboard mirrors it. */
+/** One pointer drives everything; the keyboard mirrors it. On touch screens the left side is a joystick. */
 export class Input {
   axis = 0;
   /** Held long enough in the air to turn the bike. */
@@ -12,8 +12,11 @@ export class Input {
   onGesture: () => void = () => {};
   onMute: () => void = () => {};
   onPause: () => void = () => {};
+  /** The joystick took hold at x, y (or let go) and leans by -1..1. */
+  onStick: (held: boolean, x: number, y: number, lean: number) => void = () => {};
   private drag = 0;
   private airborne = false;
+  private stickId = -1; private stickX = 0; private stickY = 0; private lean = 0;
   private steerId = -1;
   private flipId = -1;
   private lastX = 0;
@@ -29,6 +32,14 @@ export class Input {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       this.onGesture();
       this.onTap(false);
+      if (e.pointerType === 'touch' && this.stickId < 0 && e.clientX < innerWidth * CFG.stick.zoneX && e.clientY > innerHeight * CFG.stick.zoneY) {
+        this.stickId = e.pointerId;
+        this.stickX = e.clientX;
+        this.stickY = e.clientY;
+        this.onStick(true, this.stickX, this.stickY, this.lean = 0);
+        try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+        return;
+      }
       // Only a press that begins in the air can start a flip.
       if (this.airborne && this.flipId < 0) {
         this.flipId = e.pointerId;
@@ -40,6 +51,14 @@ export class Input {
       try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     });
     el.addEventListener('pointermove', (e) => {
+      if (e.pointerId === this.stickId) {
+        const r = CFG.stick.travel, d = e.clientX - this.stickX;
+        // The base follows a thumb that slid too far, so turning back answers at once.
+        if (Math.abs(d) > r) this.stickX += d - Math.sign(d) * r;
+        this.lean = Math.max(-1, Math.min(1, d / r));
+        this.onStick(true, this.stickX, this.stickY, this.lean);
+        return;
+      }
       if (e.pointerId === this.flipId && !this.flip) this.swipe(e.clientX - this.x0, e.clientY - this.y0);
       if (e.pointerId !== this.steerId) return;
       // A swipe picks a trick, it does not steer.
@@ -49,6 +68,7 @@ export class Input {
       this.lastX = e.clientX;
     });
     const up = (e: PointerEvent) => {
+      if (e.pointerId === this.stickId) this.dropStick();
       if (e.pointerId === this.steerId) this.steerId = -1;
       if (e.pointerId === this.flipId) { this.flipId = -1; this.lift(); }
     };
@@ -84,6 +104,17 @@ export class Input {
     return (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
   }
 
+  /** Joystick lean without the dead middle, finer near the centre. */
+  private get stick() {
+    const a = Math.max(0, (Math.abs(this.lean) - CFG.stick.dead) / (1 - CFG.stick.dead));
+    return Math.sign(this.lean) * a * (0.5 + 0.5 * a);
+  }
+
+  private dropStick() {
+    this.stickId = -1;
+    this.onStick(false, 0, 0, this.lean = 0);
+  }
+
   private press(dir: number) {
     if (this.heldFor >= 0) return;
     this.heldFor = 0;
@@ -109,6 +140,7 @@ export class Input {
   takeTap() { const t = this.taps > 0; this.taps = 0; return t; }
 
   release() {
+    this.dropStick();
     this.keys.clear();
     this.flipKey = '';
     this.flipId = this.steerId = -1;
@@ -118,7 +150,7 @@ export class Input {
   }
 
   update(dt: number) {
-    const want = this.side;
+    const want = this.side || this.stick;
     if (this.heldFor >= 0 && (this.heldFor += dt) >= CFG.flip.holdDelay) this.flip = true;
     const step = dt / CFG.steer.keyRamp;
     this.axis += Math.max(-step, Math.min(step, want - this.axis));
