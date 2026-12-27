@@ -85,9 +85,9 @@ body{font:700 var(--u)/1.1 Bahnschrift,"DIN Alternate","Roboto Condensed","Arial
 li.done{color:var(--sun)}li.done b::after{content:" ✓"}
 #r-quests,#m-quests{width:100%}
 .pop.quest{color:#ffe0a3;font-size:1.9em}
-button{font:inherit;color:inherit;border:0;background:#1b2347c4;padding:.6em 1.1em;border-radius:.6em;min-height:44px;cursor:pointer;touch-action:manipulation}
+button{font:inherit;color:inherit;border:0;background:#1b2347c4;padding:.6em 1.1em;border-radius:.6em;min-height:48px;min-width:48px;cursor:pointer;touch-action:manipulation}
 button:hover{background:#2b3570}button:focus-visible{outline:.18em solid var(--sun);outline-offset:.15em}
-.row{display:flex;flex-wrap:wrap;justify-content:center;gap:.6em;width:100%}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:max(.6em,8px);width:100%}
 .row button{flex:1 1 auto;background:#fff0d821}.row button:hover{background:#fff0d83d}
 button.main{width:100%;background:var(--sun);color:var(--night);font-size:1.5em;padding:.65em 1.1em}button.main:hover{background:#ffc88f}
 button:active{transform:scale(.97)}
@@ -99,13 +99,13 @@ button:active{transform:scale(.97)}
 #pause{display:none;place-content:center;text-align:center;background:#1b234780}
 .halt #pause{display:grid}
 #pause .card{width:min(22em,80vw)}#p-title{font-size:2.4em}
-#garage{position:fixed;inset:auto 0 0;display:none;justify-items:center;gap:.7em;padding:1em max(1em,env(safe-area-inset-right)) max(1em,env(safe-area-inset-bottom)) max(1em,env(safe-area-inset-left));background:linear-gradient(#1b234700,#1b2347d9 22%)}
+#garage{position:fixed;inset:auto 0 0;max-height:100%;overflow:auto;display:none;justify-items:center;gap:.7em;padding:1em max(1em,env(safe-area-inset-right)) max(1em,env(safe-area-inset-bottom)) max(1em,env(safe-area-inset-left));background:linear-gradient(#1b234700,#1b2347d9 22%)}
 .garage #garage{display:grid}
 #g-head{display:flex;gap:1.6em;font-size:1.5em;align-items:baseline}#g-coins{color:var(--sun)}
-#g-tabs{display:flex;gap:.35em;max-width:100%;overflow-x:auto;scrollbar-width:none}
+#g-tabs{display:flex;gap:max(.35em,8px);max-width:100%;overflow-x:auto;scrollbar-width:none}
 #g-tabs button{flex:none;background:#fff0d81a;padding:.5em .95em}#g-tabs button.on{background:var(--cream);color:var(--night)}
 #g-name{font-size:1.5em;color:var(--sun)}
-#g-rows{display:flex;flex-wrap:wrap;justify-content:center;gap:.4em;max-width:46em}
+#g-rows{display:flex;flex-wrap:wrap;justify-content:center;gap:max(.4em,8px);max-width:46em}
 .item{position:relative;width:56px;height:62px;min-height:0;padding:4px;border-radius:.5em;background:#fff0d824;display:grid;justify-items:center;align-content:space-between}
 .item i{width:30px;height:30px;border-radius:50%;background:var(--c);box-shadow:inset 0 -.25em .4em #0005,0 0 0 1px #fff5}
 .item span{font-size:13px;line-height:1;min-height:13px}.item.used{box-shadow:0 0 0 2px var(--sun)}.item.poor{opacity:.55}.item.shop span{color:var(--sun)}
@@ -122,11 +122,12 @@ button:active{transform:scale(.97)}
 #m-info span{padding:.4em .85em;border-radius:2em;background:#1b2347c4}#m-rank{color:var(--sun)}
 .m-body{gap:.8em;width:100%}
 @media (max-height:560px){#m-quests{display:none}}
-@media (max-height:480px){
+@media (max-height:480px) and (max-width:479px){#r-quests,#r-next{display:none}}
+@media (max-height:480px) and (min-width:480px){
 .m-wrap{grid-template-columns:1fr 1.25fr;align-items:center;width:min(60em,calc(100vw - 2.4em))}.m-body{padding:.8em 1em;gap:.6em}
 #result .card{grid-template-columns:1fr 1.35fr;align-items:center;width:min(64em,calc(100vw - 2em));padding:1em 1.4em}
 .r-part{gap:.45em}#r-score{font-size:5em}#stats b{font-size:1.4em}}
-@media (max-height:480px) and (orientation:landscape){#garage{inset:0 0 0 auto;width:54%;align-content:center;background:linear-gradient(90deg,#1b234700,#1b2347d9 18%)}#g-tabs{flex-wrap:wrap;justify-content:center}}
+@media (max-height:480px) and (orientation:landscape){#garage{inset:0 0 0 auto;width:54%;align-content:safe center;background:linear-gradient(90deg,#1b234700,#1b2347d9 18%)}#g-tabs{flex-wrap:wrap;justify-content:center;overflow:visible}}
 #load{position:fixed;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;gap:1em;font-size:1.6em;background:linear-gradient(#3b4c8a,#d98a5a 75%)}
 #load i{position:relative;width:9em;height:.5em;border-radius:1em;overflow:hidden;background:#1b234780}
 #load i::before{content:"";position:absolute;inset:0 60% 0 0;border-radius:1em;background:var(--sun);animation:load 1s ease-in-out infinite alternate}

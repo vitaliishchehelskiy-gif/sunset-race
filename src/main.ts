@@ -206,6 +206,8 @@ input.onMute = () => {
 // Buttons do not reach the canvas, so they wake the sound themselves.
 addEventListener('click', () => sound.unlock());
 input.onPause = () => hold(!held);
+// Esc closes whatever lies over the ride.
+input.onEscape = () => { if (held) hold(false); else if (garage || shown && overTime > 0.9) openMenu(); };
 input.onStick = (on, x, y, lean) => ui.stick(on, x, y, lean);
 input.onTap = (key) => { if (held) { if (key) hold(false); } else if (menu ? key : shown && !garage && overTime > 0.9) ride(); };
 document.getElementById('b-garage')!.onclick = openGarage;

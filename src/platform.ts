@@ -12,7 +12,7 @@ interface Ytgame {
 const KEY = 'sunset-race';
 const sdk = (globalThis as { ytgame?: Ytgame }).ytgame;
 const yt = sdk?.IN_PLAYABLES_ENV ? sdk : undefined;
-// The Playables build leaves browser storage and page visibility out of the bundle: YouTube forbids both.
+// The Playables build leaves out what YouTube forbids: browser storage, page visibility, browser language.
 const WEB = import.meta.env.MODE !== 'playables';
 
 export const platform = {
@@ -29,7 +29,7 @@ export const platform = {
     } else if (WEB) document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
   },
   async language(): Promise<string> {
-    if (!yt) return navigator.language;
+    if (!yt) return WEB ? navigator.language : 'en';
     try { return await yt.system.getLanguage(); } catch { return 'en'; }
   },
   /** Throws when the stored state could not be read. */

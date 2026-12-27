@@ -12,6 +12,7 @@ export class Input {
   onGesture: () => void = () => {};
   onMute: () => void = () => {};
   onPause: () => void = () => {};
+  onEscape: () => void = () => {};
   /** The joystick took hold at x, y (or let go) and leans by -1..1. */
   onStick: (held: boolean, x: number, y: number, lean: number) => void = () => {};
   private drag = 0;
@@ -77,6 +78,8 @@ export class Input {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
 
     addEventListener('keydown', (e) => {
+      // Never prevented: the browser needs Esc to leave the full screen.
+      if (e.code === 'Escape' && !e.repeat) this.onEscape();
       if (e.code === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (/^(Arrow|Space)/.test(e.code) && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
       if (e.repeat) return;
