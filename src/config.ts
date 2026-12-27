@@ -32,7 +32,7 @@ export const CFG = {
     minH: 55, wideH: 100, comfortV: 72, minV: 55, maxV: 90, flowFov: 2,
   },
   // `endless`: everything in the garage can be taken without spending coins.
-  coins: { quest: [40, 70, 120], metres: 50, endless: true },
+  coins: { quest: [40, 70, 120], metres: 50, endless: false },
   weather: { blend: 60, clear: 0.34, haze: { rain: 0.62, fog: 0.27, storm: 0.55, night: 0.6 }, grip: 0.62 },
   fork: { at: 300, early: 40, length: 140, split: 36, chance: 0.75, danger: 6.6, calm: 11, wiggle: 2, dangerGap: 17, calmGap: 38, steep: 4 },
   places: { gap: 30, gapSpeed: 24, ridgeHalf: 2.2, fall: 1.05, fallTrigger: 1.75 },
