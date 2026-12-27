@@ -21,6 +21,8 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = (() => {
   try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch (e) {
     document.body.classList.add('nogl');
+    // Take the spinner of YouTube away, or the message stays hidden behind it.
+    platform.firstFrame();
     throw e;
   }
 })();
@@ -61,10 +63,16 @@ const FWD = new THREE.Vector3(), AIM = new THREE.Vector3(), LX = new THREE.Vecto
 
 /** The rider's own pause and the slow start after it. */
 let held = false, pace = 1;
+/** 0: nothing drawn yet, 1: loading screen, 2: loading screen taken away, 3: playable. */
+let stage = 0, booted = false;
+
+// Nothing reacts while YouTube holds the game or the loading screen is up. Releases pass: they only let go.
+for (const type of ['pointerdown', 'pointermove', 'mousedown', 'touchstart', 'click', 'keydown', 'wheel'])
+  addEventListener(type, (e) => { if (halted || stage < 2) e.stopImmediatePropagation(); }, { capture: true, passive: true });
 
 let zone = -1;
 let daily = false, garage = false, menu = false, crashedAt = 0, splash = 0;
-let lesson = 0, jumps = 0, overTime = 0, shown = false, paused = false, seed = 0;
+let lesson = 0, jumps = 0, overTime = 0, shown = false, paused = false, halted = false, seed = 0;
 
 const player = new Player(track, input, {
   jump(mega) { jumps++; if (mega) progress.add('mega'); sound.jump(); if (mega) ui.mega(); },
@@ -145,7 +153,7 @@ function hold(v: boolean) {
   if (v && (menu || garage || sunset.over)) return;
   held = v;
   ui.pause(v);
-  setPaused(v);
+  syncPause();
   // Time starts slowly, so nobody crashes right after a pause.
   if (!v) pace = 0.1;
 }
@@ -183,12 +191,18 @@ function finish() {
 function showResult() {
   shown = true;
   const score = player.score, record = progress.finish(score, player.s, daily);
-  void platform.sendScore(score);
+  // YouTube must show the same record as the save, also after a score that got lost on the way.
+  void platform.sendScore(progress.best);
   ui.showResult(score, progress, Math.floor(player.s), player.stunts, record, daily, rider.calm);
 }
 
 input.onGesture = () => sound.unlock();
-input.onMute = () => { sound.toggleMute(); ui.sound(sound.on); };
+document.body.classList.toggle('no-mute', !platform.ownMute);
+input.onMute = () => {
+  if (!platform.ownMute) return;
+  sound.toggleMute();
+  ui.sound(sound.on);
+};
 // Buttons do not reach the canvas, so they wake the sound themselves.
 addEventListener('click', () => sound.unlock());
 input.onPause = () => hold(!held);
@@ -268,6 +282,7 @@ function present(alpha: number, dt: number) {
     fall: Math.max(0, 1 - Math.abs(track.waterAt(player.s) - player.s) / 45) ** 2,
     ramp: !player.airborne && player.y > 0.02, skid: Math.abs(player.latV), down: player.crashTimer > 0.35,
   });
+  ui.tick(dt);
   ui.update(player.score, player.flow, player.combo, player.speed, lead);
   ui.hints(!garage && !menu && !sunset.over && !player.airborne && player.time < 1.9, !sunset.over && player.airborne && lesson < 3 && jumps <= 9 && !input.flip && player.pose < 0 ? lesson : -1);
   renderFrame();
@@ -357,7 +372,13 @@ function resize() {
   post.resize(innerWidth * dpr, innerHeight * dpr, tier >= 2 && dpr < 1.5 ? 4 : tier ? 2 : 0);
   fx.resize(innerHeight * dpr, innerWidth / Math.max(1, innerHeight));
 }
-addEventListener('resize', () => { resize(); if (paused) present(1, 0); });
+/** What has to be redone once YouTube lets the game go on. */
+let resized = false, lost = false;
+addEventListener('resize', () => {
+  if (halted) { resized = true; return; }
+  resize();
+  if (paused) present(1, 0);
+});
 
 /** Average frame time, its value at the last step down, and how many steps in a row changed nothing. */
 let mean = 0, before = 0, useless = 0;
@@ -390,10 +411,10 @@ function adapt(dt: number) {
 
 sound.load();
 
-let last = 0, acc = 0, first = true;
+let last = 0, acc = 0, raf = 0;
 
 function loop(now: number) {
-  requestAnimationFrame(loop);
+  raf = requestAnimationFrame(loop);
   if (paused) { last = now; return; }
   // Phones with 120 Hz screens draw every other frame: cooler and easier on the battery.
   if (touch && now - last < 10) return;
@@ -404,41 +425,62 @@ function loop(now: number) {
   acc += dt * pace;
   while (acc >= CFG.step) { if (!garage && !menu) step(); acc -= CFG.step; }
   present(acc / CFG.step, dt);
-  if (first) {
-    first = false;
-    platform.firstFrame();
-    platform.ready();
-    document.body.classList.add('ready');
-  }
+  // The game is announced one frame after the loading screen has gone.
+  if (stage === 0) { stage = 1; platform.firstFrame(); }
+  else if (stage === 1 && booted) { stage = 2; document.body.classList.add('ready'); }
+  else if (stage === 2) { stage = 3; platform.ready(); }
 }
 
-function setPaused(v: boolean) {
-  paused = v;
+function syncPause() {
+  paused = held || halted;
   input.release();
-  sound.pause(v);
+  sound.pause(paused);
 }
 
-platform.onPause(() => setPaused(true), () => { if (!held) setPaused(false); });
+/** The platform's pause: no frames, sound, animations or input until it ends. */
+function halt(v: boolean) {
+  if (v === halted) return;
+  if (v) progress.flush();
+  halted = v;
+  document.body.classList.toggle('frozen', v);
+  syncPause();
+  cancelAnimationFrame(raf);
+  if (v) return;
+  if (lost) restore(); else if (resized) resize();
+  if (held && (lost || resized)) present(1, 0);
+  lost = resized = false;
+  last = performance.now();
+  raf = requestAnimationFrame(loop);
+}
+
+/** Phones may take the GPU away in the background; what was drawn into textures has to be drawn again. */
+function restore() {
+  applyTier();
+  cockpit.light(renderer, sky.group);
+}
+
+platform.onPause(() => halt(true), () => halt(false));
 sound.setAllowed(platform.audioEnabled());
 platform.onAudio((v) => sound.setAllowed(v));
-void platform.language().then((l) => { ui.language(l); if (menu) showMenu(); });
-void progress.load().then(() => {
+const spoken = platform.language().then((l) => { ui.language(l); if (menu) showMenu(); });
+const restored = progress.load().then(() => {
   // Development only: ?coins=5000 fills the wallet.
   if (import.meta.env.DEV) progress.topUp(Number(new URLSearchParams(location.search).get('coins')));
   dress();
   if (menu) showMenu();
   else if (!garage && !shown) ui.quests(progress, 6);
 });
+// The save and the language come before the menu; a silent platform does not keep the player waiting for ever.
+void Promise.race([Promise.allSettled([spoken, restored]), new Promise((done) => setTimeout(done, 5000))]).then(() => { booted = true; });
 
 ui.language('en');
 openMenu();
 applyTier();
 rider.snap();
 cockpit.light(renderer, sky.group);
-// Phones may take the GPU away in the background; what was drawn into textures has to be drawn again.
-canvas.addEventListener('webglcontextrestored', () => { applyTier(); cockpit.light(renderer, sky.group); });
-requestAnimationFrame((t) => { last = t; loop(t); });
+canvas.addEventListener('webglcontextrestored', () => { if (halted) lost = true; else restore(); });
+if (!halted) raf = requestAnimationFrame((t) => { last = t; loop(t); });
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { __game: { hold, progress, weather, openMenu, openGarage, ride, player, sound, Sound, cockpit, fx, ui, sunset, track, input, rider, renderer, scene, U, step, present, restart, setPaused, get seed() { return seed; }, adapt, get scale() { return scale; }, get tier() { return tier; }, setTier(t: number) { tier = t; applyTier(); }, post, sunLight, hemi } });
+  Object.assign(window, { __game: { hold, progress, weather, openMenu, openGarage, ride, player, sound, Sound, cockpit, fx, ui, sunset, track, input, rider, renderer, scene, U, step, present, restart, halt, get seed() { return seed; }, adapt, get scale() { return scale; }, get tier() { return tier; }, setTier(t: number) { tier = t; applyTier(); }, post, sunLight, hemi } });
 }

@@ -32,6 +32,7 @@ export class Progress {
   earned = 0;
   onDone: (q: Quest, reward: number) => void = () => {};
   private loaded = false;
+  private saved = '';
 
   constructor() { this.renew(); }
 
@@ -40,6 +41,9 @@ export class Progress {
     this.earned = 0;
     this.quests = this.quests.filter((q) => !q.done);
     for (const q of this.quests) q.have = 0;
+    this.fill();
+  }
+  private fill() {
     while (this.quests.length < 3) {
       const free = IDS.filter((id) => !this.quests.some((q) => q.id === id)), top = Math.min(2, Math.floor(this.finished / 4));
       this.quests.push({ id: free[Math.floor(Math.random() * free.length)], level: Math.floor(Math.random() * (top + 1)), have: 0, done: false });
@@ -58,6 +62,8 @@ export class Progress {
     const reward = CFG.coins.quest[q.level];
     this.pay(reward);
     this.onDone(q, reward);
+    // The reward is announced at once, so it must survive leaving in the middle of a run.
+    void this.save();
   }
   private pay(n: number) { this.coins += n; this.earned += n; }
 
@@ -112,14 +118,21 @@ export class Progress {
     const list = (Array.isArray(d.quests) ? d.quests : []) as { id: QuestId; level: number }[];
     const good = list.filter((q, i) => q && IDS.includes(q.id) && [0, 1, 2].includes(q.level) && list.findIndex((o) => o?.id === q.id) === i);
     // A quest already moving in this run is not swapped under the rider's wheels.
-    if (good.length === 3 && this.quests.every((q) => !q.have && !q.done)) this.quests = good.map((q) => ({ id: q.id, level: q.level, have: 0, done: false }));
+    if (good.length && this.quests.every((q) => !q.have && !q.done)) {
+      this.quests = good.slice(0, 3).map((q) => ({ id: q.id, level: q.level, have: 0, done: false }));
+      this.fill();
+    }
   }
+
+  /** Last chance before the platform may close the game; never starts a read. */
+  flush() { if (this.loaded) void this.save(); }
 
   async save() {
     // Never overwrite a cloud save that could not be read.
     if (!this.loaded) await this.load();
     if (!this.loaded) return;
     const { best, coins, finished, use, day, dayBest } = this;
-    await platform.save(JSON.stringify({ best, coins, finished, use, day, dayBest, owned: [...this.owned], quests: this.quests.filter((q) => !q.done).map(({ id, level }) => ({ id, level })) }));
+    const data = JSON.stringify({ best, coins, finished, use, day, dayBest, owned: [...this.owned], quests: this.quests.filter((q) => !q.done).map(({ id, level }) => ({ id, level })) });
+    if (data !== this.saved && await platform.save(data)) this.saved = data;
   }
 }

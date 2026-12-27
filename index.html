@@ -127,6 +127,12 @@ button:active{transform:scale(.97)}
 #result .card{grid-template-columns:1fr 1.35fr;align-items:center;width:min(64em,calc(100vw - 2em));padding:1em 1.4em}
 .r-part{gap:.45em}#r-score{font-size:5em}#stats b{font-size:1.4em}}
 @media (max-height:480px) and (orientation:landscape){#garage{inset:0 0 0 auto;width:54%;align-content:center;background:linear-gradient(90deg,#1b234700,#1b2347d9 18%)}#g-tabs{flex-wrap:wrap;justify-content:center}}
+#load{position:fixed;inset:0;z-index:9;display:grid;place-content:center;justify-items:center;gap:1em;font-size:1.6em;background:linear-gradient(#3b4c8a,#d98a5a 75%)}
+#load i{position:relative;width:9em;height:.5em;border-radius:1em;overflow:hidden;background:#1b234780}
+#load i::before{content:"";position:absolute;inset:0 60% 0 0;border-radius:1em;background:var(--sun);animation:load 1s ease-in-out infinite alternate}
+@keyframes load{to{transform:translateX(150%)}}
+.ready #load,.no-mute #m-sound,.no-mute #p-sound{display:none}
+.frozen *,.frozen ::before,.frozen ::after{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){#hud *,#result *{animation-duration:.01s!important;animation-iteration-count:1!important}.pop.show{animation-duration:1s!important}}
 .nogl>*{display:none!important}.nogl::after{content:"Нужен браузер с WebGL 2 · This game needs WebGL 2";position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:2em;font-size:1.4em}
 </style>
@@ -162,6 +168,7 @@ button:active{transform:scale(.97)}
     <div class="row"><button id="m-daily"></button><button id="m-garage"></button><button id="m-sound"></button></div>
     <ul id="m-quests"></ul>
   </div></div></div>
+<div id="load"><span id="load-text">Loading…</span><i></i></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

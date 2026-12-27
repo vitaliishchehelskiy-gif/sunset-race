@@ -35,6 +35,7 @@ export class Sound {
   private strings = new Map<number, AudioBuffer>();
   private jobs = new Set<string>([...Object.keys(RECIPES), ...STRINGS.map((m) => 's' + m)]);
   private device: AudioContext | null = null;
+  private worker: Worker | null = null; private busy = false;
   private loops = {} as Record<'windL' | 'windR' | 'planks' | 'hub' | 'scrape' | 'lava' | Recipe, Loop>;
   private hum!: GainNode;
   private layers: GainNode[] = [];
@@ -47,16 +48,26 @@ export class Sound {
 
   /** Render the material in a worker, or in small slices where workers are not allowed. */
   load() {
-    const slices = () => { const id = setInterval(() => { if (this.prepare()) clearInterval(id); }, 60); };
     try {
-      const w = new Worker(new URL('./foley.worker.ts', import.meta.url), { type: 'module' });
+      const w = this.worker = new Worker(new URL('./foley.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<{ key: string; data: Float32Array }>) => {
         this.store(e.data.key, e.data.data);
-        if (!this.jobs.size) w.terminate();
+        this.busy = false;
+        this.pump();
       };
-      w.onerror = () => { w.terminate(); slices(); };
-      w.postMessage([...this.jobs]);
-    } catch { slices(); }
+      w.onerror = () => { w.terminate(); this.worker = null; this.busy = false; this.pump(); };
+    } catch { this.worker = null; }
+    this.pump();
+  }
+
+  /** One job at a time, so a pause stops this work too. */
+  private pump() {
+    if (this.paused || this.busy) return;
+    const [key] = this.jobs;
+    if (!key) { this.worker?.terminate(); this.worker = null; return; }
+    this.busy = true;
+    if (this.worker) this.worker.postMessage(key);
+    else setTimeout(() => { this.busy = false; if (!this.paused) this.prepare(); this.pump(); }, 60);
   }
 
   /** Compute one more buffer here; true when everything is ready. */
@@ -77,7 +88,7 @@ export class Sound {
   unlock() {
     const c = (this.device ??= new AudioContext({ latencyHint: 'balanced' }));
     if (!this.ctx && !this.jobs.size) this.build(c);
-    if (!this.paused && c.state === 'suspended') void c.resume();
+    this.power();
   }
 
   /** An offline context lets the mix be measured without speakers. */
@@ -86,13 +97,13 @@ export class Sound {
     this.ctx = c;
     this.offline = offline;
     this.master = c.createGain();
+    this.master.gain.value = this.volume;
     const comp = c.createDynamicsCompressor();
     // Only catches the hardest hits: anything lower would pump the wind up and down.
     comp.threshold.value = -7; comp.knee.value = 6; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.25;
     const soft = c.createBiquadFilter();
     soft.type = 'highshelf'; soft.frequency.value = 4500; soft.gain.value = -1.5;
     this.master.connect(soft).connect(comp).connect(c.destination);
-    this.applyVolume();
     this.sfx = c.createGain();
     this.music = c.createGain();
     this.music.gain.value = 0.29;
@@ -171,16 +182,24 @@ export class Sound {
   }
   private wet(g: GainNode, v: number, t: number) { (g as GainNode & { wet: GainNode }).wet.gain.setTargetAtTime(v, t, 0.15); }
 
-  private applyVolume() {
-    if (this.ctx) this.master.gain.setTargetAtTime(this.allowed && !this.muted ? 0.8 : 0, this.ctx.currentTime, 0.03);
+  private get volume() { return this.allowed && !this.muted ? 0.8 : 0; }
+  /** The device runs only when neither a pause nor YouTube's mute forbids it. */
+  private power() {
+    const c = this.device;
+    if (!c) return;
+    if (this.paused || !this.allowed) void c.suspend();
+    else if (c.state !== 'running') void c.resume();
   }
-  setAllowed(v: boolean) { this.allowed = v; this.applyVolume(); }
+  private applyVolume() {
+    if (this.ctx) this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
+  }
+  setAllowed(v: boolean) { this.allowed = v; this.applyVolume(); this.power(); }
   get on() { return !this.muted; }
   toggleMute() { this.muted = !this.muted; this.applyVolume(); }
   pause(v: boolean) {
     this.paused = v;
-    const c = this.device;
-    if (c) void (v ? c.suspend() : c.resume());
+    this.power();
+    this.pump();
   }
   setOver(v: boolean) { this.over = v; }
 

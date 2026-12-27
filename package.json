@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:playables": "tsc --noEmit && vite build --mode playables --outDir dist-playables",
     "preview": "vite preview"
   },
   "dependencies": { "three": "0.188.0" },

@@ -11,7 +11,7 @@ const TEXT = {
     } as Record<QuestId, string>,
     title: ['Гонка', 'с закатом'], pause: 'Пауза', go: 'Продолжить', restart: 'Заново', next: 'До звания',
     ranks: ['Турист', 'Любитель кочек', 'Гроза трамплинов', 'Укротитель руля', 'Бэкфлип-барон', 'Повелитель заката', 'Легенда склона'],
-    menu: 'Меню', sound: ['Звук: выкл', 'Звук: вкл'], garage: 'Гараж', daily: 'Трасса дня', random: 'Случайная трасса', today: 'Сегодня', ride: 'Поехали', coins: 'Монеты', done: 'Задание выполнено', poor: 'Не хватает монет',
+    loading: 'Загрузка…', menu: 'Меню', sound: ['Звук: выкл', 'Звук: вкл'], garage: 'Гараж', daily: 'Трасса дня', random: 'Случайная трасса', today: 'Сегодня', ride: 'Поехали', coins: 'Монеты', done: 'Задание выполнено', poor: 'Не хватает монет',
     slots: { bike: 'Велосипед', paint: 'Краска', wheel: 'Колёса', bar: 'Руль', glove: 'Перчатки', jacket: 'Куртка', shoe: 'Обувь' } as Record<Slot, string>,
     items: {
       bike: ['Закат', 'Лагуна', 'Лимон с крылом', 'Городской с корзиной', 'Золотой', 'БМХ', 'Даунхилл', 'Фэтбайк', 'Чоппер', 'Электромото', 'Неон'],
@@ -28,7 +28,7 @@ const TEXT = {
     } as Record<QuestId, string>,
     title: ['Sunset', 'Race'], pause: 'Paused', go: 'Continue', restart: 'Restart', next: 'Next rank',
     ranks: ['Tourist', 'Bump lover', 'Ramp raider', 'Handlebar tamer', 'Backflip baron', 'Sunset lord', 'Slope legend'],
-    menu: 'Menu', sound: ['Sound: off', 'Sound: on'], garage: 'Garage', daily: 'Daily track', random: 'Random track', today: 'Today', ride: 'Ride', coins: 'Coins', done: 'Quest complete', poor: 'Not enough coins',
+    loading: 'Loading…', menu: 'Menu', sound: ['Sound: off', 'Sound: on'], garage: 'Garage', daily: 'Daily track', random: 'Random track', today: 'Today', ride: 'Ride', coins: 'Coins', done: 'Quest complete', poor: 'Not enough coins',
     slots: { bike: 'Bike', paint: 'Paint', wheel: 'Wheels', bar: 'Handlebar', glove: 'Gloves', jacket: 'Jacket', shoe: 'Shoes' } as Record<Slot, string>,
     items: {
       bike: ['Sunset', 'Lagoon', 'Lemon with a fender', 'City with a basket', 'Gold', 'BMX', 'Downhill', 'Fat bike', 'Chopper', 'Electric moto', 'Neon'],
@@ -79,6 +79,7 @@ export class Ui {
     $('m-daily').textContent = this.t.daily;
     this.t.title.forEach((x, i) => { $('m-title').children[i].textContent = x; });
     $('p-title').textContent = this.t.pause;
+    $('load-text').textContent = this.t.loading;
     $('p-go').textContent = this.t.go;
     $('p-again').textContent = this.t.restart;
     $('p-menu').textContent = this.t.menu;
@@ -128,14 +129,13 @@ export class Ui {
 
   // ---- quests, garage ------------------------------------------------
 
-  private questHide = 0;
+  private questLeft = 0;
   private line(q: Quest, goal: number) { return `<li class="${q.done ? 'done' : ''}" style="--p:${(q.done ? 1 : q.have / goal) * 100}%"><span>${this.t.quest[q.id]}</span> <b>${q.id === 'flow' ? '×' + goal : `${q.have}/${goal}`}</b></li>`; }
   /** The list shows up at the start and whenever something is finished. */
   quests(p: Progress, hold: number) {
     $('quests').innerHTML = p.quests.map((q) => this.line(q, p.goal(q))).join('');
     $('quests').classList.add('on');
-    clearTimeout(this.questHide);
-    this.questHide = window.setTimeout(() => $('quests').classList.remove('on'), hold * 1000);
+    this.questLeft = hold;
   }
   questDone(p: Progress, reward: number) {
     this.pop(`${this.t.done} +${reward}`, 'quest');
@@ -207,18 +207,26 @@ export class Ui {
     this.hintText.textContent = this.t.air[air];
   }
 
+  private total = 0; private counted = 1;
+  /** Timers of the interface run on game time, so a pause holds them as well. */
+  tick(dt: number) {
+    if (this.questLeft > 0 && (this.questLeft -= dt) <= 0) $('quests').classList.remove('on');
+    if (this.counted < 1) {
+      this.counted = Math.min(1, this.counted + dt / 0.7);
+      $('r-score').textContent = String(Math.round(this.total * (1 - (1 - this.counted) ** 3)));
+    }
+  }
+
   showResult(score: number, p: Progress, meters: number, stunts: number, record: boolean, daily: boolean, calm: boolean) {
     const t = this.t;
-    const rank = this.rank(score), from = performance.now();
+    const rank = this.rank(score);
     $('r-title').textContent = t.night;
     $('r-rank').textContent = t.ranks[rank];
     $('r-next').textContent = rank < RANKS.length - 1 ? `${t.next} «${t.ranks[rank + 1]}»: ${RANKS[rank + 1] - score}` : '';
     // The score runs up, unless motion is reduced or another run has begun.
-    const count = (now: number) => {
-      const k = calm ? 1 : Math.min(1, Math.max(0, (now - from) / 700));
-      $('r-score').textContent = String(Math.round(score * (1 - (1 - k) ** 3)));
-      if (k < 1 && this.result.classList.contains('on')) requestAnimationFrame(count);
-    };
+    this.total = score;
+    this.counted = calm ? 1 : 0;
+    $('r-score').textContent = String(calm ? score : 0);
     $('r-best').textContent = (record ? t.record : `${t.best} ${p.best}`) + (daily ? ` · ${t.today} ${p.dayBest}` : '');
     $('r-best').classList.toggle('record', record);
     $('r-m').textContent = String(meters);
@@ -230,11 +238,11 @@ export class Ui {
     $('r-quests').innerHTML = p.quests.map((q) => this.line(q, p.goal(q))).join('');
     $('b-daily').textContent = daily ? t.random : t.daily;
     this.result.classList.add('on');
-    count(from);
     document.body.classList.add('over');
   }
   hideResult() {
     this.result.classList.remove('on');
+    this.counted = 1;
     document.body.classList.remove('over', 'garage', 'menu', 'halt');
     this.pops.forEach((p) => (p.className = 'pop'));
     this.zone.className = 'pop';

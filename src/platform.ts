@@ -12,8 +12,12 @@ interface Ytgame {
 const KEY = 'sunset-race';
 const sdk = (globalThis as { ytgame?: Ytgame }).ytgame;
 const yt = sdk?.IN_PLAYABLES_ENV ? sdk : undefined;
+// The Playables build leaves browser storage and page visibility out of the bundle: YouTube forbids both.
+const WEB = import.meta.env.MODE !== 'playables';
 
 export const platform = {
+  /** YouTube owns the mute button, so the game hides its own. */
+  ownMute: WEB && !yt,
   firstFrame() { yt?.game.firstFrameReady(); },
   ready() { yt?.game.gameReady(); },
   audioEnabled: () => (yt ? yt.system.isAudioEnabled() : true),
@@ -22,16 +26,17 @@ export const platform = {
     if (yt) {
       yt.system.onPause(pause);
       yt.system.onResume(resume);
-    } else document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
+    } else if (WEB) document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
   },
   async language(): Promise<string> {
     if (!yt) return navigator.language;
     try { return await yt.system.getLanguage(); } catch { return 'en'; }
   },
   /** Throws when the stored state could not be read. */
-  load: async (): Promise<string | null> => (yt ? yt.game.loadData() : localStorage.getItem(KEY)),
-  async save(data: string) {
-    try { if (yt) await yt.game.saveData(data); else localStorage.setItem(KEY, data); } catch { /* the state stays in memory */ }
+  load: async (): Promise<string | null> => (yt ? yt.game.loadData() : WEB ? localStorage.getItem(KEY) : null),
+  /** False when the state only stayed in memory. */
+  async save(data: string): Promise<boolean> {
+    try { if (yt) await yt.game.saveData(data); else if (WEB) localStorage.setItem(KEY, data); return true; } catch { return false; }
   },
   async sendScore(value: number) {
     try { await yt?.engagement.sendScore({ value: Math.floor(value) }); } catch { /* best effort */ }
