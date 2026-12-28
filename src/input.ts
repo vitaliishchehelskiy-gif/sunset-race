@@ -75,7 +75,7 @@ export class Input {
     };
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('contextmenu', (e) => e.preventDefault());
 
     addEventListener('keydown', (e) => {
       // Never prevented: the browser needs Esc to leave the full screen.

@@ -3,7 +3,7 @@ import { PRICES, SLOTS, type Progress, type Quest, type QuestId, type Slot } fro
 import type { Landed } from './tricks';
 
 const TEXT = {
-  ru: { near: 'Впритирку', tricks: ['Бэкфлип', 'Фронтфлип', 'Вертушка 360', 'Бочка', 'Без рук', 'Хлопок', 'Барспин', 'Тейблтоп', 'Супермен', 'Икс-ап', 'Тейлвип', 'Крэнкфлип', 'Ноги в стороны', 'Бег по воздуху', 'Кэн-кэн', 'Подброс велика', 'За седло'], clean: 'Чисто', crash: 'Падение', best: 'Рекорд', record: 'Новый рекорд!', meters: 'Метры', stunts: 'Трюки', air: ['Держи — вращение', 'Тап — трюк', 'Свайп — выбери вращение'], night: 'Ночь догнала', kmh: 'км/ч', m: 'м', mega: 'Мегапрыжок', biomes: ['Лес', 'Каньон', 'Снега', 'Осенняя роща', 'Вулкан', 'Сад сакуры', 'Тропики'],
+  ru: { near: 'Впритирку', tricks: ['Бэкфлип', 'Фронтфлип', 'Вертушка 360', 'Бочка', 'Без рук', 'Хлопок', 'Барспин', 'Тейблтоп', 'Полёт', 'Икс-ап', 'Тейлвип', 'Крэнкфлип', 'Ноги в стороны', 'Бег по воздуху', 'Кэн-кэн', 'Подброс велика', 'За седло'], clean: 'Чисто', crash: 'Падение', best: 'Рекорд', record: 'Новый рекорд!', meters: 'Метры', stunts: 'Трюки', air: ['Держи — вращение', 'Тап — трюк', 'Свайп — выбери вращение'], night: 'Ночь догнала', kmh: 'км/ч', m: 'м', mega: 'Мегапрыжок', biomes: ['Лес', 'Каньон', 'Снега', 'Осенняя роща', 'Вулкан', 'Сад сакуры', 'Тропики'],
     weather: ['', 'дождь', 'туман', 'гроза', 'ночь'], snow: 'метель',
     quest: {
       back: 'Сделай бэкфлипы', tricks: 'Сделай трюки', clean: 'Метры без падений', near: 'Проедь впритирку', orbs: 'Собери искры', mega: 'Сделай мегапрыжки',
@@ -20,7 +20,7 @@ const TEXT = {
       jacket: ['Под перчатки', 'Жёлтая', 'Джинсовая', 'Гоночная', 'Лётная', 'Полосатая'], shoe: ['Рыжие кеды', 'Белые кеды', 'Красные', 'Ботинки', 'Мятный костюм', 'Фиолетовые'],
     } as Record<Slot, string[]>,
   },
-  en: { near: 'Close call', tricks: ['Backflip', 'Frontflip', '360 spin', 'Barrel roll', 'No-hander', 'Clap', 'Barspin', 'Tabletop', 'Superman', 'X-up', 'Tailwhip', 'Crankflip', 'No-footer', 'Air run', 'Can-can', 'Bikeflip', 'Seat grab'], clean: 'Clean', crash: 'Crash', best: 'Best', record: 'New record!', meters: 'Metres', stunts: 'Tricks', air: ['Hold to flip', 'Tap for a pose', 'Swipe to pick a spin'], night: 'Night caught you', kmh: 'km/h', m: 'm', mega: 'Mega jump', biomes: ['Forest', 'Canyon', 'Snowfields', 'Autumn grove', 'Volcano', 'Sakura garden', 'Tropics'],
+  en: { near: 'Close call', tricks: ['Backflip', 'Frontflip', '360 spin', 'Barrel roll', 'No-hander', 'Clap', 'Barspin', 'Tabletop', 'Flying', 'X-up', 'Tailwhip', 'Crankflip', 'No-footer', 'Air run', 'Can-can', 'Bikeflip', 'Seat grab'], clean: 'Clean', crash: 'Crash', best: 'Best', record: 'New record!', meters: 'Metres', stunts: 'Tricks', air: ['Hold to flip', 'Tap for a pose', 'Swipe to pick a spin'], night: 'Night caught you', kmh: 'km/h', m: 'm', mega: 'Mega jump', biomes: ['Forest', 'Canyon', 'Snowfields', 'Autumn grove', 'Volcano', 'Sakura garden', 'Tropics'],
     weather: ['', 'rain', 'fog', 'storm', 'night'], snow: 'blizzard',
     quest: {
       back: 'Land backflips', tricks: 'Land tricks', clean: 'Metres without a crash', near: 'Close calls', orbs: 'Collect sparks', mega: 'Hit mega jumps',

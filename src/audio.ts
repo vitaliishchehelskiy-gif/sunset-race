@@ -1,6 +1,8 @@
 import { CFG } from './config';
 import { RATE, RECIPES, renderJob, type Recipe } from './foley';
+import { PLAYGAMA } from './platform';
 import { clamp } from './rng';
+import { LOOP_FROM, LOOP_LENGTH, SAMPLES, loadSamples } from './samples';
 import { BARSPIN, BIKEFLIP, CLAP, CRANKFLIP, RUN, SUPERMAN, TAILWHIP, XUP } from './tricks';
 
 // Bass note, then four voices. Eight bars, so the loop takes about 40 seconds to come round.
@@ -11,6 +13,9 @@ const STRINGS = [...new Set([...CHORDS.flatMap((c) => [c[0], ...c.slice(1).flatM
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 const SURFACES: Recipe[] = ['dirt', 'sand', 'snow', 'leaves', 'ash'];
 const EIGHTH = 60 / 92 / 2;
+/** Brings the recorded band to the loudness of the synthesised one. */
+const STEM_LEVEL = 1.35;
+type Material = Recipe | 'hum' | 'splash' | 'bird' | 'bird2' | 'bird3' | 'm0' | 'm1' | 'm2' | 'm3' | 'm4';
 
 export interface Scene {
   speed: number; airborne: boolean; flow: number; lead: number;
@@ -25,15 +30,15 @@ export interface Scene {
 
 interface Loop { src: AudioBufferSourceNode[]; gain: GainNode; filter: BiquadFilterNode }
 
-/** Synthesised foley, ambience and a quiet band; music layers open up with the flow level. */
+/** Foley, ambience and a quiet band; music layers open up with the flow level. */
 export class Sound {
   private ctx: BaseAudioContext | null = null;
   private master!: GainNode; private sfx!: GainNode; private music!: GainNode;
   private muffle!: BiquadFilterNode; private dip!: GainNode;
   private echo!: GainNode; private cave!: GainNode;
-  private buf = {} as Record<Recipe, AudioBuffer>;
+  private buf = {} as Record<Material, AudioBuffer>;
   private strings = new Map<number, AudioBuffer>();
-  private jobs = new Set<string>([...Object.keys(RECIPES), ...STRINGS.map((m) => 's' + m)]);
+  private jobs = new Set<string>(PLAYGAMA ? SAMPLES : [...Object.keys(RECIPES), ...STRINGS.map((m) => 's' + m)]);
   private device: AudioContext | null = null;
   private worker: Worker | null = null; private busy = false;
   private loops = {} as Record<'windL' | 'windR' | 'planks' | 'hub' | 'scrape' | 'lava' | Recipe, Loop>;
@@ -46,8 +51,9 @@ export class Sound {
   private nextBird = 0; private nextStone = 0; private nextJolt = 0; private nextPass = 0; private nextBeat = 0;
   private wasAir = false; private last = 0; private speed = 0; private airTime = 0; private wood = false; private soft = 0;
 
-  /** Render the material in a worker, or in small slices where workers are not allowed. */
-  load() {
+  /** Render the material in a worker, or in small slices where workers are not allowed. Playgama gets recordings instead. */
+  load(progress: (v: number) => void = () => {}): Promise<void> | void {
+    if (PLAYGAMA) return loadSamples((key, b) => { this.keep(key, b); progress(1 - this.jobs.size / SAMPLES.length); });
     try {
       const w = this.worker = new Worker(new URL('./foley.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<{ key: string; data: Float32Array }>) => {
@@ -72,15 +78,20 @@ export class Sound {
 
   /** Compute one more buffer here; true when everything is ready. */
   prepare() {
+    if (PLAYGAMA) return true;
     for (const k of this.jobs) { this.store(k, renderJob(k)); break; }
     return this.jobs.size === 0;
   }
 
   private store(key: string, d: Float32Array) {
-    if (!this.jobs.delete(key)) return;
+    if (!this.jobs.has(key)) return;
     const b = new AudioBuffer({ length: d.length, sampleRate: RATE });
     b.getChannelData(0).set(d);
-    if (key in RECIPES) this.buf[key as Recipe] = b; else this.strings.set(Number(key.slice(1)), b);
+    this.keep(key, b);
+  }
+  private keep(key: string, b: AudioBuffer) {
+    this.jobs.delete(key);
+    if (/^s\d/.test(key)) this.strings.set(Number(key.slice(1)), b); else this.buf[key as Material] = b;
     if (!this.jobs.size && this.device && !this.ctx) this.build(this.device);
   }
 
@@ -120,17 +131,18 @@ export class Sound {
     this.dip.connect(send).connect(this.echo);
 
     // A wide loop plays the same material twice from different places, so each ear hears its own stones.
-    const loop = (key: Recipe, type: BiquadFilterType, f: number, q = 0.7, pan = 0, wide = 0): Loop => {
+    const loop = (key: Material, type: BiquadFilterType, f: number, q = 0.7, pan = 0, wide = 0): Loop => {
       const filter = c.createBiquadFilter(), gain = c.createGain(), buffer = this.buf[key];
       filter.type = type; filter.frequency.value = f; filter.Q.value = q;
       gain.gain.value = 0;
-      const from = Math.random() * buffer.duration;
+      const long = PLAYGAMA ? LOOP_LENGTH : buffer.duration, from = Math.random() * long;
       const src = (wide ? [-wide, wide] : [pan]).map((x, i) => {
         const b = c.createBufferSource(), p = c.createStereoPanner();
         b.buffer = buffer; b.loop = true;
         p.pan.value = x;
         b.connect(p).connect(filter);
-        b.start(0, (from + i * buffer.duration * 0.43) % buffer.duration);
+        if (PLAYGAMA) { b.loopStart = LOOP_FROM; b.loopEnd = LOOP_FROM + long; }
+        b.start(0, (PLAYGAMA ? LOOP_FROM : 0) + (from + i * long * 0.43) % long);
         return b;
       });
       filter.connect(gain).connect(this.sfx);
@@ -146,27 +158,43 @@ export class Sound {
     L.rain = loop('rain', 'lowpass', 9000, 0.4, 0, 0.8);
     L.lava = loop('wind', 'lowpass', 90, 1.2);
 
-    this.hum = c.createGain();
-    this.hum.gain.value = 0;
-    this.hum.connect(this.master);
-    for (const f of [49, 49.4, 73.5]) {
-      const o = c.createOscillator(), lp = c.createBiquadFilter();
-      o.type = 'triangle'; o.frequency.value = f;
-      lp.frequency.value = 150;
-      o.connect(lp).connect(this.hum);
-      o.start();
-    }
     for (let i = 0; i < 5; i++) {
       const g = c.createGain();
       g.gain.value = i ? 0 : 1;
       g.connect(this.music);
       this.layers.push(g);
     }
+    this.hum = c.createGain();
+    this.hum.gain.value = 0;
+    this.hum.connect(this.master);
+    if (PLAYGAMA) this.stems();
+    else for (const f of [49, 49.4, 73.5]) {
+      const o = c.createOscillator(), lp = c.createBiquadFilter();
+      o.type = 'triangle'; o.frequency.value = f;
+      lp.frequency.value = 150;
+      o.connect(lp).connect(this.hum);
+      o.start();
+    }
     this.next = c.currentTime + 0.1;
   }
 
+  /** The recorded band: five endless takes, started together. The hum of the shadow is bowed strings. */
+  private stems() {
+    const c = this.ctx!, at = c.currentTime + 0.1;
+    const run = (key: Material, len: number, vol: number, out: AudioNode) => {
+      const b = c.createBufferSource(), g = c.createGain();
+      b.buffer = this.buf[key]; b.loop = true;
+      b.loopStart = LOOP_FROM; b.loopEnd = LOOP_FROM + len;
+      g.gain.value = vol;
+      b.connect(g).connect(out);
+      b.start(at, LOOP_FROM);
+    };
+    this.layers.forEach((g, i) => run(`m${i}` as Material, EIGHTH * 128, STEM_LEVEL, g));
+    run('hum', LOOP_LENGTH, 2.5, this.hum);
+  }
+
   private reverb(l: Recipe, r: Recipe, wet: number) {
-    const c = this.ctx!, k = RATE / c.sampleRate, b = c.createBuffer(2, Math.floor(this.buf[l].length / k), c.sampleRate), conv = c.createConvolver(), input = c.createGain(), out = c.createGain();
+    const c = this.ctx!, k = this.buf[l].sampleRate / c.sampleRate, b = c.createBuffer(2, Math.floor(this.buf[l].length / k), c.sampleRate), conv = c.createConvolver(), input = c.createGain(), out = c.createGain();
     // A convolver only accepts the device's own sample rate.
     [l, r].forEach((n, ch) => {
       const from = this.buf[n].getChannelData(0), to = b.getChannelData(ch);
@@ -268,7 +296,7 @@ export class Sound {
     this.layers[0].gain.setTargetAtTime(this.over ? 0.6 : 1, t, 0.3);
     if (this.next < t) this.next = t + 0.05;
     while (this.next < t + 0.18) {
-      this.schedule(this.next, this.beat++);
+      if (!PLAYGAMA) this.schedule(this.next, this.beat++);
       this.next += EIGHTH;
     }
   }
@@ -329,6 +357,7 @@ export class Sound {
 
   /** Warm held chord; every bar melts into the next. */
   private pad(ch: number[], t: number) {
+    if (PLAYGAMA) return;
     const c = this.ctx!, lp = c.createBiquadFilter(), g = c.createGain(), bar = EIGHTH * 16;
     lp.frequency.setValueAtTime(380, t);
     lp.frequency.linearRampToValueAtTime(720, t + bar * 0.6);
@@ -367,7 +396,7 @@ export class Sound {
     s.start(t);
   }
   /** Foley sample with an echo from the surroundings. */
-  private play(k: Recipe, vol: number, rate = 1, pan = 0, out: AudioNode = this.sfx, at = this.now) {
+  private play(k: Material, vol: number, rate = 1, pan = 0, out: AudioNode = this.sfx, at = this.now) {
     // Heavy hits come in three takes, so no two in a row are the same.
     if (k === 'land' || k === 'body') k = ([k, `${k}2`, `${k}3`] as Recipe[])[Math.floor(Math.random() * 3)];
     this.voice(this.buf[k], at, vol, rate, pan, out, out === this.sfx);
@@ -390,6 +419,7 @@ export class Sound {
   }
 
   private tone(t: number, f0: number, f1: number, len: number, vol: number, pan = 0) {
+    if (PLAYGAMA) return;
     const c = this.ctx!, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner();
     o.frequency.setValueAtTime(f0, t);
     o.frequency.exponentialRampToValueAtTime(f1, t + len);
@@ -404,6 +434,10 @@ export class Sound {
 
   /** Far away, more echo than bird. */
   private bird(t: number) {
+    if (PLAYGAMA) {
+      this.play((['bird', 'bird2', 'bird3'] as const)[Math.floor(Math.random() * 3)], 0.02 + Math.random() * 0.03, 0.9 + Math.random() * 0.2, Math.random() * 1.6 - 0.8);
+      return;
+    }
     const pan = Math.random() * 1.6 - 0.8, f = 2300 + Math.random() * 1300, n = 2 + Math.floor(Math.random() * 3), vol = 0.004 + Math.random() * 0.006, up = Math.random() < 0.5 ? 1.16 : 0.86;
     let at = t;
     for (let i = 0; i < n; i++) {
@@ -506,6 +540,8 @@ export class Sound {
     const near = clamp(1.4 - delay, 0.3, 1);
     this.play('thunder', 0.35 + near * 0.45, 0.8 + Math.random() * 0.35, Math.random() * 0.8 - 0.4, this.sfx, t + delay);
   }
+  /** A button under the finger. */
+  click() { if (this.now >= 0) this.play('knock', 0.1, 2); }
   /** Coins and quests. */
   prize() {
     const t = this.now;
@@ -522,6 +558,7 @@ export class Sound {
   splash() {
     const t = this.now;
     if (t < 0) return;
+    if (PLAYGAMA) this.play('splash', 0.7);
     this.hiss(t, 1400, 0.8, 0.8, this.sfx, 0, 500, 0.02);
     this.hiss(t, 3800, 0.5, 0.4, this.sfx, 0.3, 1500, 0.02, -0.3);
   }

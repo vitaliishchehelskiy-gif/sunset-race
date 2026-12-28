@@ -1,0 +1,6 @@
+{
+  "advertisement": {
+    "minimumDelayBetweenInterstitial": 60,
+    "interstitial": { "placementFallback": "run_finished", "placements": [{ "id": "run_finished" }] }
+  }
+}

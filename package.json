@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:playables": "tsc --noEmit && vite build --mode playables --outDir dist-playables",
+    "build:playgama": "tsc --noEmit && vite build --mode playgama --outDir dist-playgama",
     "preview": "vite preview"
   },
   "dependencies": { "three": "0.188.0" },

@@ -66,7 +66,7 @@ let held = false, pace = 1;
 /** 0: nothing drawn yet, 1: loading screen, 2: loading screen taken away, 3: playable. */
 let stage = 0, booted = false;
 
-// Nothing reacts while YouTube holds the game or the loading screen is up. Releases pass: they only let go.
+// Nothing reacts while the platform holds the game or the loading screen is up. Releases pass: they only let go.
 for (const type of ['pointerdown', 'pointermove', 'mousedown', 'touchstart', 'click', 'keydown', 'wheel'])
   addEventListener(type, (e) => { if (halted || stage < 2) e.stopImmediatePropagation(); }, { capture: true, passive: true });
 
@@ -146,12 +146,18 @@ function openMenu() {
   showMenu();
 }
 function showMenu() { ui.menu(progress, sound.on); }
-function ride() { (document.activeElement as HTMLElement | null)?.blur(); restart(); }
+function ride() {
+  (document.activeElement as HTMLElement | null)?.blur();
+  leave(() => { restart(); platform.started(); });
+}
+/** Leaving the result is the only break an advertisement may take. */
+function leave(next: () => void) { if (shown && !garage && !menu) platform.interlude(next); else next(); }
 
 /** The rider's own pause; the platform can pause the game on top of it. */
 function hold(v: boolean) {
   if (v && (menu || garage || sunset.over)) return;
   held = v;
+  platform.held(v);
   ui.pause(v);
   syncPause();
   // Time starts slowly, so nobody crashes right after a pause.
@@ -193,6 +199,7 @@ function showResult() {
   const score = player.score, record = progress.finish(score, player.s, daily);
   // YouTube must show the same record as the save, also after a score that got lost on the way.
   void platform.sendScore(progress.best);
+  platform.completed();
   ui.showResult(score, progress, Math.floor(player.s), player.stunts, record, daily, rider.calm);
 }
 
@@ -204,16 +211,17 @@ input.onMute = () => {
   ui.sound(sound.on);
 };
 // Buttons do not reach the canvas, so they wake the sound themselves.
-addEventListener('click', () => sound.unlock());
+addEventListener('click', (e) => { sound.unlock(); if (e.target instanceof Element && e.target.closest('button')) sound.click(); });
 input.onPause = () => hold(!held);
 // Esc closes whatever lies over the ride.
-input.onEscape = () => { if (held) hold(false); else if (garage || shown && overTime > 0.9) openMenu(); };
+input.onEscape = () => { if (!platform.ownEscape) return; if (held) hold(false); else if (garage || shown && overTime > 0.9) openMenu(); };
 input.onStick = (on, x, y, lean) => ui.stick(on, x, y, lean);
 input.onTap = (key) => { if (held) { if (key) hold(false); } else if (menu ? key : shown && !garage && overTime > 0.9) ride(); };
 document.getElementById('b-garage')!.onclick = openGarage;
 document.getElementById('b-daily')!.onclick = () => { daily = !daily; ride(); };
 document.getElementById('g-ride')!.onclick = ride;
-document.getElementById('b-menu')!.onclick = document.getElementById('g-menu')!.onclick = openMenu;
+document.getElementById('b-menu')!.onclick = () => leave(openMenu);
+document.getElementById('g-menu')!.onclick = openMenu;
 // The button used on the move never takes the focus: Space must stay a trick.
 document.getElementById('b-pause')!.onmousedown = (e) => e.preventDefault();
 document.getElementById('b-pause')!.onclick = () => hold(true);
@@ -321,10 +329,10 @@ function aimShadow(cam: THREE.PerspectiveCamera) {
   sunLight.position.copy(AIM).addScaledVector(LD, 130);
 }
 
-const touch = matchMedia('(pointer: coarse)').matches;
+const touch = platform.touch ?? matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
 // Laptops with a touch screen get the joystick at the first touch.
-addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && platform.touch === undefined) document.body.classList.add('touch'); }, true);
 /** A first guess from the hardware; adapt() corrects it while riding. */
 function guessTier() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -411,7 +419,7 @@ function adapt(dt: number) {
   }
 }
 
-sound.load();
+const heard = sound.load((v) => { if (stage < 2) platform.progress(0.3 + v * 0.65); });
 
 let last = 0, acc = 0, raf = 0;
 
@@ -473,7 +481,7 @@ const restored = progress.load().then(() => {
   else if (!garage && !shown) ui.quests(progress, 6);
 });
 // The save and the language come before the menu; a silent platform does not keep the player waiting for ever.
-void Promise.race([Promise.allSettled([spoken, restored]), new Promise((done) => setTimeout(done, 5000))]).then(() => { booted = true; });
+void Promise.race([Promise.allSettled([spoken, restored, heard]), new Promise((done) => setTimeout(done, 5000))]).then(() => { booted = true; });
 
 ui.language('en');
 openMenu();
