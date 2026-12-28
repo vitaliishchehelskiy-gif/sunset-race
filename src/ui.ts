@@ -170,7 +170,6 @@ export class Ui {
       };
       return b;
     }));
-    $('g-tabs').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     document.body.classList.add('garage', 'over');
     this.result.classList.remove('on');
   }
